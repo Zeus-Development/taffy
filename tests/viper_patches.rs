@@ -2385,3 +2385,89 @@ fn a_grids_first_item_without_a_baseline_or_scrolling_keeps_its_border_box() {
     let row = grid_beside_a_line(&mut taffy, clips, 0.0);
     assert_eq!(row, [(6.0, 10.0), (0.0, 20.0), (0.0, 20.0)]);
 }
+
+// VIPER-PATCH(flex-replaced-containing-width): a replaced item of a row with a definite inner main size is
+// measured, for its flex base size and its automatic minimum, with that size as its containing block's width.
+
+/// Lays out `children` beside a 1:2 replaced leaf with a ratio and no natural size, in a row of style `row`, under
+/// `available`. The leaf fills its containing block's width when that width is definite, else it is 0 wide, as a
+/// viewBox-only SVG image is. Returns the leaf's, the children's and the row's `(width, height)`.
+fn beside_a_ratio_only_leaf(
+    leaf: Style,
+    row: Style,
+    children: &[Style],
+    available: Size<AvailableSpace>,
+) -> Vec<(LayoutFloat, LayoutFloat)> {
+    let mut taffy: TaffyTree<()> = TaffyTree::new();
+    let leaf = taffy.new_leaf(leaf).unwrap();
+    let mut items = vec![leaf];
+    items.extend(children.iter().map(|style| taffy.new_leaf(style.clone()).unwrap()));
+    let root = taffy.new_with_children(row, &items).unwrap();
+    taffy
+        .compute_layout_with_measure(root, available, move |inputs, node, _, style| {
+            compute_leaf_layout(
+                inputs,
+                style,
+                |_, _| 0.0,
+                |known, _| {
+                    if node != leaf {
+                        return Size { width: known.width.unwrap_or(0.0), height: known.height.unwrap_or(0.0) };
+                    }
+                    let width = known.width.or(inputs.parent_size.width).unwrap_or(0.0);
+                    Size { width, height: known.height.unwrap_or(2.0 * width) }
+                },
+            )
+        })
+        .unwrap();
+    items.iter().chain([&root]).map(|node| taffy.layout(*node).unwrap().size).map(|s| (s.width, s.height)).collect()
+}
+
+fn ratio_only_leaf(replaced: bool) -> Style {
+    Style { item_is_replaced: replaced, aspect_ratio: Some(0.5), ..Default::default() }
+}
+
+fn row_of(width: Dimension, direction: FlexDirection) -> Style {
+    Style {
+        display: Display::Flex,
+        flex_direction: direction,
+        size: Size { width, height: auto() },
+        ..Default::default()
+    }
+}
+
+/// In a 300px row the replaced leaf is 300 × 600, its flex base size and its automatic minimum both the row's width,
+/// so a 100px item beside it that does not shrink leaves it 300 wide and the line overflows; one that shrinks goes
+/// to 0 (upstream: the leaf saw no containing block and was 0 × 0, then 200 × 400 beside the first).
+#[test]
+fn a_replaced_row_item_is_measured_in_the_rows_definite_width() {
+    let row = row_of(length(300.0), FlexDirection::Row);
+    let beside = |shrink: f32| Style {
+        flex_shrink: shrink,
+        size: Size { width: length(100.0), height: length(5.0) },
+        ..Default::default()
+    };
+    let max = Size::MAX_CONTENT;
+    assert_eq!(
+        beside_a_ratio_only_leaf(ratio_only_leaf(true), row.clone(), &[], max),
+        [(300.0, 600.0), (300.0, 600.0)]
+    );
+    let rows = [(0.0, (100.0, 5.0)), (1.0, (0.0, 5.0))];
+    for (shrink, size) in rows {
+        let laid = beside_a_ratio_only_leaf(ratio_only_leaf(true), row.clone(), &[beside(shrink)], max);
+        assert_eq!(laid, [(300.0, 600.0), size, (300.0, 600.0)], "{shrink}");
+    }
+}
+
+/// The row's width reaches no other item, a column's items, nor a row sized from its content: a non-replaced leaf, a
+/// replaced leaf in a 300px column (its stretched width is its own) and one in a row as wide as its content keep
+/// upstream's sizes.
+#[test]
+fn only_a_replaced_item_of_a_definite_row_gets_its_width() {
+    let max = Size::MAX_CONTENT;
+    let row = row_of(length(300.0), FlexDirection::Row);
+    assert_eq!(beside_a_ratio_only_leaf(ratio_only_leaf(false), row, &[], max), [(0.0, 0.0), (300.0, 0.0)]);
+    let column = row_of(length(300.0), FlexDirection::Column);
+    assert_eq!(beside_a_ratio_only_leaf(ratio_only_leaf(true), column, &[], max), [(300.0, 600.0), (300.0, 600.0)]);
+    let content = row_of(auto(), FlexDirection::Row);
+    assert_eq!(beside_a_ratio_only_leaf(ratio_only_leaf(true), content, &[], max), [(0.0, 0.0), (0.0, 0.0)]);
+}

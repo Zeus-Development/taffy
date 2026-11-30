@@ -1068,6 +1068,19 @@ fn determine_flex_base_size(
         // Parent size for child sizing
         let cross_axis_parent_size = constants.node_inner_size.cross(dir);
         let child_parent_size = Size::from_cross(dir, cross_axis_parent_size);
+        // VIPER-PATCH(flex-replaced-containing-width): a replaced item of a row whose inner main size is
+        // definite is measured, for its flex base size and its automatic minimum, with that size as its
+        // containing block's width, the available spaces unchanged. A replaced element with a preferred aspect
+        // ratio and no natural size (an SVG image with only a `viewBox`) has the stretch fit into its containing
+        // block as its min-content and max-content widths when that block's width is definite (CSS Sizing 3
+        // §5.1, https://drafts.csswg.org/css-sizing-3/#intrinsic-sizes), so a 300px row gives a 1:2 image 300 ×
+        // 600, as Chrome does, and an `inline-flex` being sized gives it none. Upstream passes no main-axis
+        // containing block here, so such a leaf can't tell the two apart.
+        let child_parent_size = if dir.is_row() && constants.known_main_size_is_definite && child_style.is_replaced() {
+            child_parent_size.with_main(dir, constants.node_inner_size.main(dir))
+        } else {
+            child_parent_size
+        };
 
         // Available space for child sizing (excluding the child's margins)
         // Min/max sizes transferred through the aspect ratio are taken into account here
