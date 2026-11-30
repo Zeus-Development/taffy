@@ -75,6 +75,8 @@ Branch: viper/taffy-0.15.0
 | `aspect-ratio-content-minimum` | where a box's automatic minimum height is content-based (a preferred aspect ratio, `min-height: auto`, neither replaced nor a scroll container), its height through the ratio is a floor for its content's height, in block, leaf and flex row layout; the ratio's height is in the box `box-sizing` names (CSS Sizing 4, automatic content-based minimum sizes) | none (no register entry existed; Viper issue #1014, L1-ASPECT-RATIO-2) | fork: `aspect_ratio::a_ratio_box_grows_to_its_content_unless_its_minimum_is_set_or_it_clips`, `a_content_box_ratio_box_is_sized_through_its_content_box`, `a_flex_items_content_floors_its_ratio_height_from_a_definite_width`; Viper: `viper-layout::aspect_ratio a_ratio_box_grows_to_its_text_in_block_and_flex_layout` | MIT (Viper's own change, from the specification; no browser source read) | candidate; never offered without the owner |
 | `grid-first-baseline-own` | a grid container whose first row has no baseline-sharing group takes its first item's own first baseline from the item's final layout, else one synthesized from the item's border box, a scroll container's clamped to its border box (CSS Grid 2, grid container baselines, step 3) | `adr:layout-inline-formatting` (Viper issue #3161, INLINE-GRID-SHRINK-TO-FIT-1) | fork: `tests/viper_patches.rs` `a_grid_takes_its_first_items_own_first_baseline`, `a_grids_first_item_without_a_baseline_or_scrolling_keeps_its_border_box`; Viper: `viper-layout::atomic an_inline_grid_on_the_baseline_shrink_wraps_as_an_atom` | MIT (Viper's own change, from the specification; no browser source read) | candidate; never offered without the owner |
 | `flex-replaced-containing-width` | a replaced item of a row whose inner main size is definite is measured, for its flex base size and its automatic minimum, with that size as its containing block's width (`parent_size`), the available spaces unchanged, so a replaced element with a preferred aspect ratio and no natural size can take the stretch fit into the row as its min-content and max-content widths (CSS Sizing 3 §5.1) | none (no register entry existed; Viper issue #3156, TAFFY-FLEX-RATIO-ONLY-BASIS-1) | fork: `tests/viper_patches.rs` `a_replaced_row_item_is_measured_in_the_rows_definite_width`, `only_a_replaced_item_of_a_definite_row_gets_its_width`; Viper: `viper-layout::replaced a_ratio_only_flex_item_fills_a_definite_row` | MIT (Viper's own change, from the specification; no browser source read) | candidate; never offered without the owner |
+| `grid-size-rerun-columns` | a grid whose width is measured (`RunMode::ComputeSize` with no known width) goes on to size its rows and its columns again (CSS Grid 2 section 12.1, step 3) when an item crossing an intrinsic column has a preferred aspect ratio and a percentage height, minimum height or maximum height, so the item's width through its ratio from its sized rows reaches the grid's measured width | none (no register entry existed; Viper issue #3158, TAFFY-GRID-PERCENT-HEIGHT-BASIS-1) | fork: `tests/viper_patches.rs` `a_measured_grid_sizes_its_columns_again_after_its_rows`, `a_measured_grid_without_a_row_height_keeps_its_columns`; Viper: `viper-layout::replaced a_measured_grids_ratio_item_takes_its_width_from_its_rows` | MIT (Viper's own change, from the specification; no browser source read) | candidate; never offered without the owner |
+| `grid-compressible-inline-only` | a compressible replaced grid item's indefinite percentage preferred or maximum size resolves against zero for its minimum contribution in the inline axis only, not the block axis, as WPT's tentative `css/css-grid/grid-items/replaced-element-016` and `-017` expect; CSS Sizing 3 section 5.2.2 names both axes, and csswg-drafts issue 12133 (open) asks it to match the inline-only reading | none (no register entry existed; Viper issue #3158, TAFFY-GRID-PERCENT-HEIGHT-BASIS-1) | fork: `tests/viper_patches.rs` `a_replaced_grid_items_percentage_height_keeps_its_rows_minimum`; Viper: `viper-layout::replaced a_replaced_grid_items_percentage_height_keeps_its_rows_minimum`, and the vendored WPT pages above | MIT (Viper's own change, from WPT; no browser source read) | candidate; never offered without the owner; revisit when csswg-drafts issue 12133 is resolved |
 
 ### `grid-fr-carry`
 
@@ -693,6 +695,44 @@ wide).
   passes both ways.
 - **Upstream.** Upstream `main` has the same code.
 
+### `grid-size-rerun-columns`
+
+`src/compute/grid/mod.rs`, `grid_layout`, and `src/compute/grid/types/grid_item.rs`. CSS Grid 2 section 12.1
+sizes a grid's columns, then its rows, then (step 3) its columns once more when an item's min-content contribution
+changed with the rows' sizes. Upstream runs step 3 only while laying the grid out: a size measure returns after the
+first column pass (only the width asked) or after the rows. So a grid whose width is measured, as a flex item's base
+size, a float's or an inline grid's shrink-to-fit width, keeps its first columns. An image with only a `viewBox` and
+`height: 100%` in a 26px grid with one `auto` row adds no width in the first pass (its row has no size yet), and
+once the row has stretched to 26px its width through its ratio is 100.14px (104:27), which the measured grid lost.
+
+- **The patch.** A measure with no known width whose items include one that can read its rows
+  (`GridItem::inline_contribution_reads_rows`: it crosses an intrinsic column, has a preferred aspect ratio, and its
+  height, minimum height or maximum height is a percentage) skips both early returns, so it sizes the rows, runs
+  upstream's own step-3 check and column rerun, and returns the grid's size after them. Every other measure keeps
+  the early returns, so no other grid sizes its rows for a width.
+- **The cache.** The measured size stays a function of the measure's inputs alone, so its cache entries hold.
+- **Tests.** `a_measured_grid_sizes_its_columns_again_after_its_rows` fails without the patch (the grid is 0 wide);
+  `a_measured_grid_without_a_row_height_keeps_its_columns` passes both ways.
+- **Upstream.** Upstream `main` has the same code.
+
+### `grid-compressible-inline-only`
+
+`src/compute/grid/types/grid_item.rs`, `GridItem::minimum_contribution`. CSS Sizing 3 section 5.2.2 resolves a
+compressible replaced element's cyclic percentage preferred or maximum size against zero for its min-content
+contribution, in both axes. Taffy's `CoreStyle::is_compressible_replaced` counts every replaced element, so in a
+grid's block axis an image at `height: 100%` in an intrinsic row had a content-based minimum of 0: a 300px grid,
+26px high, with one `auto` row and an image filling its column (77.88px high through its ratio) stretched the row to
+26px and the image to 100.14 × 26. WPT's tentative `css/css-grid/grid-items/replaced-element-016` and `-017`
+expect the block-axis contribution uncompressed (a canvas at `block-size: 100%` or `max-block-size: 50%` in a
+`min-content` row), and csswg-drafts issue 12133, open, asks the specification to read the same.
+
+- **The patch.** The zero resolution applies in the inline axis only, both for a definite preferred size clamped by
+  a percentage maximum and for the content-based minimum's cap. The inline axis is unchanged.
+- **Tests.** `a_replaced_grid_items_percentage_height_keeps_its_rows_minimum` fails without the patch (the image is
+  100.14 × 26, not 300 × 77.88). Viper vendors the two WPT pages.
+- **Revisit** when csswg-drafts issue 12133 is resolved: a resolution for both axes retires this patch.
+- **Upstream.** Upstream `main` has the same code.
+
 ## Upstream work evaluated
 
 Upstream work in progress read on 2026-10-17 for these patches (upstream
@@ -772,3 +812,4 @@ Each Viper revision that moves its pin to this branch.
 | L1-ASPECT-RATIO-2 | the last commit of the range that adds this row | `aspect-ratio-layout-unit`, `aspect-ratio-limits`, `aspect-ratio-content-minimum` |
 | INLINE-GRID-SHRINK-TO-FIT-1 | the last commit of the range that adds this row | `grid-first-baseline-own` |
 | TAFFY-FLEX-RATIO-ONLY-BASIS-1 | the last commit of the range that adds this row | `flex-replaced-containing-width` |
+| TAFFY-GRID-PERCENT-HEIGHT-BASIS-1 | the last commit of the range that adds these rows | `grid-size-rerun-columns`, `grid-compressible-inline-only` |
