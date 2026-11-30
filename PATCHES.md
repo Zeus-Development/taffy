@@ -74,6 +74,7 @@ Branch: viper/taffy-0.15.0
 | `aspect-ratio-limits` | a box's minimum and maximum sizes go through its aspect ratio only into an axis whose size is `auto`, never into a definite size (a `min-height` no longer widens a box of definite width), in block layout, its root and a leaf's minimum (CSS Sizing 4, aspect-ratio size transfers) | none (no register entry existed; Viper issue #1014, L1-ASPECT-RATIO-2) | fork: `aspect_ratio::a_minimum_or_maximum_height_does_not_change_a_definite_width`; Viper: `viper-layout::aspect_ratio a_minimum_or_maximum_height_does_not_change_a_definite_width` | MIT (Viper's own change, from the specification; no browser source read) | candidate; never offered without the owner |
 | `aspect-ratio-content-minimum` | where a box's automatic minimum height is content-based (a preferred aspect ratio, `min-height: auto`, neither replaced nor a scroll container), its height through the ratio is a floor for its content's height, in block, leaf and flex row layout; the ratio's height is in the box `box-sizing` names (CSS Sizing 4, automatic content-based minimum sizes) | none (no register entry existed; Viper issue #1014, L1-ASPECT-RATIO-2) | fork: `aspect_ratio::a_ratio_box_grows_to_its_content_unless_its_minimum_is_set_or_it_clips`, `a_content_box_ratio_box_is_sized_through_its_content_box`, `a_flex_items_content_floors_its_ratio_height_from_a_definite_width`; Viper: `viper-layout::aspect_ratio a_ratio_box_grows_to_its_text_in_block_and_flex_layout` | MIT (Viper's own change, from the specification; no browser source read) | candidate; never offered without the owner |
 | `grid-first-baseline-own` | a grid container whose first row has no baseline-sharing group takes its first item's own first baseline from the item's final layout, else one synthesized from the item's border box, a scroll container's clamped to its border box (CSS Grid 2, grid container baselines, step 3) | `adr:layout-inline-formatting` (Viper issue #3161, INLINE-GRID-SHRINK-TO-FIT-1) | fork: `tests/viper_patches.rs` `a_grid_takes_its_first_items_own_first_baseline`, `a_grids_first_item_without_a_baseline_or_scrolling_keeps_its_border_box`; Viper: `viper-layout::atomic an_inline_grid_on_the_baseline_shrink_wraps_as_an_atom` | MIT (Viper's own change, from the specification; no browser source read) | candidate; never offered without the owner |
+| `flex-replaced-containing-width` | a replaced item of a row whose inner main size is definite is measured, for its flex base size and its automatic minimum, with that size as its containing block's width (`parent_size`), the available spaces unchanged, so a replaced element with a preferred aspect ratio and no natural size can take the stretch fit into the row as its min-content and max-content widths (CSS Sizing 3 §5.1) | none (no register entry existed; Viper issue #3156, TAFFY-FLEX-RATIO-ONLY-BASIS-1) | fork: `tests/viper_patches.rs` `a_replaced_row_item_is_measured_in_the_rows_definite_width`, `only_a_replaced_item_of_a_definite_row_gets_its_width`; Viper: `viper-layout::replaced a_ratio_only_flex_item_fills_a_definite_row` | MIT (Viper's own change, from the specification; no browser source read) | candidate; never offered without the owner |
 
 ### `grid-fr-carry`
 
@@ -662,6 +663,36 @@ instead of 17px, and every box aligned with it moved.
   passes both ways.
 - **Upstream.** Upstream `main` has the same code.
 
+### `flex-replaced-containing-width`
+
+`src/compute/flexbox.rs`, `determine_flex_base_size`. A replaced element
+with a preferred aspect ratio and no natural size (an SVG image with only
+a `viewBox`, a box with `aspect-ratio` alone) has no width of its own: its
+min-content and max-content widths are the stretch fit into its
+containing block when that block's width is definite, and nothing when the
+block's width depends on the element (CSS Sizing 3 §5.1). Upstream
+measures a flex item's base size and its automatic minimum with no
+main-axis containing block, so a leaf can't tell a 300px row (where such
+an image is 300 wide) from an `inline-flex` being sized (where it is 0
+wide).
+
+- **The patch.** In a row whose inner main size is definite
+  (`known_main_size_is_definite`), a replaced item (`CoreStyle::is_replaced`)
+  is measured for its flex base size (step E) and its automatic minimum with
+  that size as the width of its `parent_size`. The available spaces stay
+  max-content and min-content, so a leaf's rules under those constraints
+  (a compressible replaced element's zero min-content width) are kept. Columns,
+  rows sized from their content and non-replaced items are unchanged.
+- **Where it shows.** A ratio-only image in a flex row of definite width,
+  which the embedder's leaf now stretch-fits; the item's own percentage
+  padding, margins and limits resolve against the row's width in these
+  measures, as in its final layout.
+- **Tests.** `a_replaced_row_item_is_measured_in_the_rows_definite_width`
+  fails without the patch (the leaf is 0 × 0, then 200 × 400 beside an item
+  that does not shrink); `only_a_replaced_item_of_a_definite_row_gets_its_width`
+  passes both ways.
+- **Upstream.** Upstream `main` has the same code.
+
 ## Upstream work evaluated
 
 Upstream work in progress read on 2026-10-17 for these patches (upstream
@@ -740,3 +771,4 @@ Each Viper revision that moves its pin to this branch.
 | L1-CAPTION-CALC-1 | the last commit of the range that adds this row | `indefinite-calc-percentage` |
 | L1-ASPECT-RATIO-2 | the last commit of the range that adds this row | `aspect-ratio-layout-unit`, `aspect-ratio-limits`, `aspect-ratio-content-minimum` |
 | INLINE-GRID-SHRINK-TO-FIT-1 | the last commit of the range that adds this row | `grid-first-baseline-own` |
+| TAFFY-FLEX-RATIO-ONLY-BASIS-1 | the last commit of the range that adds this row | `flex-replaced-containing-width` |
