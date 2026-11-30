@@ -1204,7 +1204,8 @@ fn grid_layout<Tree: LayoutGridContainer>(
             Some(group_item) if !item.participates_in_baseline_alignment() => {
                 Some(group_item.y_position + group_item.final_baselines.last.unwrap_or(group_item.height))
             }
-            _ => Some(item.y_position + item.baseline.unwrap_or(item.height)),
+            // VIPER-PATCH(grid-first-baseline-own): an item that shares no baseline gives its own first baseline.
+            _ => Some(item.y_position + item.baseline.or_else(|| own_first_baseline(item)).unwrap_or(item.height)),
         }
     };
 
@@ -1860,6 +1861,21 @@ impl DetailedGridItemsInfo {
             column_start: to_one_indexed_grid_line(grid_item.column_indexes.start),
             column_end: to_one_indexed_grid_line(grid_item.column_indexes.end),
         }
+    }
+}
+
+/// The first baseline of an item that shares no baseline, from its final layout, for the grid container's first
+/// baseline when its first row has no baseline-sharing group: step 3 of CSS Grid 2's "Grid Container Baselines"
+/// takes the first item's own baseline, else one synthesized from its border box (the caller's bottom edge), where
+/// upstream took the item's bottom edge whether it had a baseline or not. A scroll container's is clamped to its
+/// border box, as a baseline-aligned item's is (`resolve_item_baselines`).
+// VIPER-PATCH(grid-first-baseline-own): the function.
+fn own_first_baseline(item: &GridItem) -> Option<LayoutFloat> {
+    let baseline = item.final_baselines.first?;
+    if item.overflow.y.is_scroll_container() {
+        Some(baseline.min(item.height).max(0.0))
+    } else {
+        Some(baseline)
     }
 }
 

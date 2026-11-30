@@ -2333,3 +2333,55 @@ mod aspect_ratio {
         assert_eq!(item(length(0.0)), [(150.0, 50.0), (400.0, 50.0)]);
     }
 }
+
+// VIPER-PATCH(grid-first-baseline-own): a grid container whose first row shares no baseline takes its first item's
+// own first baseline (CSS Grid 2's "Grid Container Baselines", step 3), not the item's bottom edge.
+
+/// A row aligning a grid holding `item` with a one-line block beside it on their first baselines; the grid has
+/// `padding_top`. Returns the `(y, height)` of the grid, the block beside it and the row.
+fn grid_beside_a_line(taffy: &mut TaffyTree<()>, item: NodeId, padding_top: f32) -> Vec<(LayoutFloat, LayoutFloat)> {
+    let padding = Rect { left: zero(), right: zero(), top: length(padding_top), bottom: zero() };
+    let grid = taffy.new_with_children(Style { display: Display::Grid, padding, ..Default::default() }, &[item]);
+    let grid = grid.unwrap();
+    let beside = paragraph(taffy, 1, 0.0, None);
+    let row = Style { display: Display::Flex, align_items: AlignItems::BASELINE, ..Default::default() };
+    let root = taffy.new_with_children(row, &[grid, beside]).unwrap();
+    heights(taffy, root, &[grid, beside, root])
+}
+
+/// A grid holding a two-line block has that block's first baseline, 16px down, so the one-line block beside it
+/// stays at the top (upstream: the block's bottom edge, 40px down, which put the line 24px down); with 6px of
+/// padding on top the baseline is 22px down and the line 6px down (upstream 30px).
+#[test]
+fn a_grid_takes_its_first_items_own_first_baseline() {
+    for (padding_top, line) in [(0.0, 0.0), (6.0, 6.0)] {
+        let mut taffy: TaffyTree<()> = TaffyTree::new();
+        let two = paragraph(&mut taffy, 2, 0.0, None);
+        let row = grid_beside_a_line(&mut taffy, two, padding_top);
+        let grid = 40.0 + LayoutFloat::from(padding_top);
+        assert_eq!(row, [(0.0, grid), (line, 20.0), (0.0, grid)]);
+    }
+}
+
+/// An item without a baseline, a 30px leaf, still has one synthesized from its bottom edge: the line beside the
+/// grid is 30 - 16 = 14px down. A scroll container's own first baseline is clamped to its border box: a 10px-high
+/// block that clips its line, whose baseline is 16px down, has its baseline at its bottom, 10px down, so the grid
+/// is 6px down.
+#[test]
+fn a_grids_first_item_without_a_baseline_or_scrolling_keeps_its_border_box() {
+    let mut taffy: TaffyTree<()> = TaffyTree::new();
+    let leaf = taffy.new_leaf(Style { size: Size { width: length(10.0), height: length(30.0) }, ..Default::default() });
+    let row = grid_beside_a_line(&mut taffy, leaf.unwrap(), 0.0);
+    assert_eq!(row, [(0.0, 30.0), (14.0, 20.0), (0.0, 34.0)]);
+    let mut taffy: TaffyTree<()> = TaffyTree::new();
+    let line = text_line(&mut taffy);
+    let clips = Style {
+        display: Display::Block,
+        overflow: Point { x: Overflow::Hidden, y: Overflow::Hidden },
+        size: Size { width: auto(), height: length(10.0) },
+        ..Default::default()
+    };
+    let clips = taffy.new_with_children(clips, &[line]).unwrap();
+    let row = grid_beside_a_line(&mut taffy, clips, 0.0);
+    assert_eq!(row, [(6.0, 10.0), (0.0, 20.0), (0.0, 20.0)]);
+}
