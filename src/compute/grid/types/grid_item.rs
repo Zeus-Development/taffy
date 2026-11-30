@@ -872,7 +872,9 @@ impl GridItem {
                     return size;
                 }
                 let basis = grid_area_size.get(axis);
-                let max_size_basis = if self.is_compressible_replaced { basis.or(Some(0.0)) } else { basis };
+                // VIPER-PATCH(grid-compressible-inline-only): only in the inline axis.
+                let compressible = self.is_compressible_replaced && axis == AbstractAxis::Inline;
+                let max_size_basis = if compressible { basis.or(Some(0.0)) } else { basis };
                 let adjustment = box_sizing_adjustment.get(axis);
                 let min_size = min_size.maybe_resolve(basis, |val, basis| tree.calc(val, basis));
                 let max_size = max_size.maybe_resolve(max_size_basis, |val, basis| tree.calc(val, basis));
@@ -921,7 +923,12 @@ impl GridItem {
                     // If the item is a compressible replaced element, and has a definite preferred size or maximum size in the
                     // relevant axis, the size suggestion is capped by those sizes; for this purpose, any indefinite percentages
                     // in these sizes are resolved against zero (and considered definite).
-                    if self.is_compressible_replaced {
+                    // VIPER-PATCH(grid-compressible-inline-only): a replaced element's indefinite percentage height or
+                    // maximum height does not compress its content-based minimum in the block axis, as Chrome, Safari and
+                    // WPT's css-grid/grid-items/replaced-element-016 and -017 (tentative) have it, where CSS Sizing 3
+                    // section 5.2.2 names both axes (https://github.com/w3c/csswg-drafts/issues/12133): a 26px grid's
+                    // `auto` row holding a `height: 100%` image that fills a 300px column is the image's 77.88px.
+                    if self.is_compressible_replaced && axis == AbstractAxis::Inline {
                         let size = self.size.get(axis).maybe_resolve(Some(0.0), |val, basis| tree.calc(val, basis));
                         let max_size =
                             self.max_size.get(axis).maybe_resolve(Some(0.0), |val, basis| tree.calc(val, basis));

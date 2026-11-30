@@ -2538,3 +2538,49 @@ fn a_measured_grid_without_a_row_height_keeps_its_columns() {
     assert_eq!(min_content, [(0.0, 0.0), (0.0, 26.0)]);
 }
 
+// VIPER-PATCH(grid-compressible-inline-only): a replaced item's indefinite percentage height does not compress its
+// content-based minimum in the block axis.
+
+/// A 300px grid, 26px high, centring a 104:27 replaced leaf at `height: 100%` that fills its column's width, with
+/// one row of `rows`. Returns the leaf's and the grid's `(width, height)`.
+fn ratio_leaf_in_a_300px_grid(rows: Vec<GridTemplateComponent<String>>) -> Vec<(LayoutFloat, LayoutFloat)> {
+    let mut taffy: TaffyTree<()> = TaffyTree::new();
+    taffy.disable_rounding();
+    let leaf = Style {
+        item_is_replaced: true,
+        aspect_ratio: Some(104.0 / 27.0),
+        size: Size { width: auto(), height: percent(1.0) },
+        ..Default::default()
+    };
+    let leaf = taffy.new_leaf(leaf).unwrap();
+    let grid = Style { size: Size { width: length(300.0), height: length(26.0) }, ..centred_grid(auto(), rows) };
+    let grid = taffy.new_with_children(Style { display: Display::Grid, ..grid }, &[leaf]).unwrap();
+    taffy
+        .compute_layout_with_measure(grid, Size::MAX_CONTENT, |inputs, _, _, style| {
+            compute_leaf_layout(
+                inputs,
+                style,
+                |_, _| 0.0,
+                |known, available| {
+                    let fill = inputs.parent_size.width.and(available.width.into_option());
+                    let width = known.width.or(fill).unwrap_or(0.0);
+                    Size { width, height: known.height.unwrap_or(width * 27.0 / 104.0) }
+                },
+            )
+        })
+        .unwrap();
+    [leaf, grid].iter().map(|node| taffy.layout(*node).unwrap().size).map(|s| (s.width, s.height)).collect()
+}
+
+/// The leaf fills the 300px column, so its content height is 300 × 27 / 104. With an `auto` row that is the row's
+/// minimum too, and the leaf's 100% height resolves against it (upstream: the minimum was 0, the row stretched to
+/// 26px and the leaf was 100.14 × 26). A `min-content` row, which never stretched, is the same both ways.
+#[test]
+fn a_replaced_grid_items_percentage_height_keeps_its_rows_minimum() {
+    let height = 300.0 * 27.0 / 104.0;
+    for rows in [vec![], vec![min_content()]] {
+        let laid = ratio_leaf_in_a_300px_grid(rows);
+        assert!((laid[0].1 - height).abs() < 0.01 && (laid[0].0 - 300.0).abs() < 0.1, "{laid:?}");
+        assert_eq!(laid[1], (300.0, 26.0));
+    }
+}
