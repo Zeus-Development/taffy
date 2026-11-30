@@ -223,6 +223,19 @@ impl GridItem {
         self.size.height.0.uses_percentage() && (self.crosses_intrinsic_row || self.crosses_flexible_row)
     }
 
+    // VIPER-PATCH(grid-size-rerun-columns): an item whose min-content width can change once the rows are sized.
+    /// Whether the item's min-content contribution to its columns can depend on its rows' sizes: it crosses an
+    /// intrinsic column, has a preferred aspect ratio, and its height, minimum height or maximum height is a
+    /// percentage, which resolves against its grid area once the rows are sized (CSS Grid 2 section 12.1, step 3).
+    #[inline(always)]
+    pub fn inline_contribution_reads_rows(&self) -> bool {
+        self.crosses_intrinsic_column
+            && self.aspect_ratio.is_some()
+            && (self.size.height.0.uses_percentage()
+                || self.min_size.height.0.uses_percentage()
+                || self.max_size.height.0.uses_percentage())
+    }
+
     /// Returns true if the item participates in baseline alignment: it has `align-self: baseline`
     /// and neither of its block-axis margins are `auto`.
     /// See <https://www.w3.org/TR/css-align-3/#baseline-align-self>

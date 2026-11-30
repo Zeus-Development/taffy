@@ -2471,3 +2471,70 @@ fn only_a_replaced_item_of_a_definite_row_gets_its_width() {
     let content = row_of(auto(), FlexDirection::Row);
     assert_eq!(beside_a_ratio_only_leaf(ratio_only_leaf(true), content, &[], max), [(0.0, 0.0), (0.0, 0.0)]);
 }
+
+// VIPER-PATCH(grid-size-rerun-columns): a grid whose width is measured re-sizes its columns once its rows are sized
+// (CSS Grid 2 section 12.1, step 3), when an item's min-content contribution can read its rows.
+
+/// A 104:27 leaf with no natural size and `height: 100%` (a viewBox-only SVG image), alone in a grid of style `grid`
+/// that is the only item of a flex row, so the grid's width is measured. The leaf's height comes from its grid area
+/// when that is definite, its width from the ratio; it is 0 × 0 otherwise. Returns the leaf's and the grid's
+/// `(width, height)`.
+fn ratio_leaf_in_a_measured_grid(grid: Style) -> Vec<(LayoutFloat, LayoutFloat)> {
+    let mut taffy: TaffyTree<()> = TaffyTree::new();
+    taffy.disable_rounding();
+    let leaf = Style {
+        item_is_replaced: true,
+        aspect_ratio: Some(104.0 / 27.0),
+        size: Size { width: auto(), height: percent(1.0) },
+        ..Default::default()
+    };
+    let leaf = taffy.new_leaf(leaf).unwrap();
+    let grid = taffy.new_with_children(Style { display: Display::Grid, ..grid }, &[leaf]).unwrap();
+    let row = taffy.new_with_children(Style { display: Display::Flex, ..Default::default() }, &[grid]).unwrap();
+    taffy
+        .compute_layout_with_measure(row, Size::MAX_CONTENT, |inputs, _, _, style| {
+            compute_leaf_layout(
+                inputs,
+                style,
+                |_, _| 0.0,
+                |known, _| Size { width: known.width.unwrap_or(0.0), height: known.height.unwrap_or(0.0) },
+            )
+        })
+        .unwrap();
+    [leaf, grid].iter().map(|node| taffy.layout(*node).unwrap().size).map(|s| (s.width, s.height)).collect()
+}
+
+fn centred_grid(height: Dimension, rows: Vec<GridTemplateComponent<String>>) -> Style {
+    Style {
+        align_items: AlignItems::CENTER,
+        justify_items: AlignItems::CENTER,
+        size: Size { width: auto(), height },
+        grid_template_rows: rows,
+        ..Default::default()
+    }
+}
+
+/// In a 26px grid with one `auto` row the row stretches to 26px, the leaf's height resolves against it, and the
+/// columns sized again take the leaf's width through its ratio, 26 × 104 / 27 (upstream: the measured grid kept the
+/// first pass's 0-wide column). So does a `1fr` row.
+#[test]
+fn a_measured_grid_sizes_its_columns_again_after_its_rows() {
+    let width = 26.0 * (104.0_f32 / 27.0);
+    let width = LayoutFloat::from(width);
+    for rows in [vec![], vec![fr(1.0)]] {
+        let laid = ratio_leaf_in_a_measured_grid(centred_grid(length(26.0), rows));
+        assert!((laid[0].0 - width).abs() < 0.01 && (laid[1].0 - width).abs() < 0.01, "{laid:?}");
+        assert_eq!((laid[0].1, laid[1].1), (26.0, 26.0));
+    }
+}
+
+/// Without a definite height, or with a `min-content` row that does not stretch, the rows give the leaf no height,
+/// so the grid stays 0 wide, as upstream.
+#[test]
+fn a_measured_grid_without_a_row_height_keeps_its_columns() {
+    let no_height = ratio_leaf_in_a_measured_grid(centred_grid(auto(), vec![]));
+    assert_eq!(no_height, [(0.0, 0.0), (0.0, 0.0)]);
+    let min_content = ratio_leaf_in_a_measured_grid(centred_grid(length(26.0), vec![min_content()]));
+    assert_eq!(min_content, [(0.0, 0.0), (0.0, 26.0)]);
+}
+

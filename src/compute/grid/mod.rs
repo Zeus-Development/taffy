@@ -654,7 +654,18 @@ fn grid_layout<Tree: LayoutGridContainer>(
     // If only the container's width has been requested then we can skip sizing the rows entirely (which avoids
     // measuring the height of every item), as column sizing is not re-run when only computing the container's size.
     // Note: the short-circuit above has already handled the case where the container's width is known.
-    if run_mode == RunMode::ComputeSize && inputs.axis == RequestedAxis::Horizontal {
+    // VIPER-PATCH(grid-size-rerun-columns): CSS Grid 2 section 12.1 sizes the columns, then the rows, then the
+    // columns again (step 3) when an item's min-content contribution changed with the rows' sizes. Upstream runs that
+    // step only while laying the grid out, so a grid whose width is measured (a flex item's base size, a float's or an
+    // inline grid's shrink-to-fit width) keeps the first pass's columns: a `height: 100%` SVG image with only a
+    // `viewBox` in a 26px grid with one `auto` row adds no width there, where the step-3 columns give it the width
+    // its ratio gives the stretched 26px row (100.14px for a 104:27 image, as Chrome measures it). When the width is
+    // not known and an item's contribution can read its rows, the measure goes on to step 3 and returns the grid's
+    // size after it.
+    let size_reruns_columns = run_mode == RunMode::ComputeSize
+        && outer_node_size.width.is_none()
+        && items.iter().any(GridItem::inline_contribution_reads_rows);
+    if run_mode == RunMode::ComputeSize && inputs.axis == RequestedAxis::Horizontal && !size_reruns_columns {
         let width = (initial_column_sum + content_box_inset.horizontal_axis_sum())
             .maybe_clamp(min_size.width, max_size.width)
             .max(padding_border_size.width);
@@ -728,7 +739,8 @@ fn grid_layout<Tree: LayoutGridContainer>(
     };
 
     // If only the container's size has been requested
-    if run_mode == RunMode::ComputeSize {
+    // VIPER-PATCH(grid-size-rerun-columns): unless step 3 may change the columns.
+    if run_mode == RunMode::ComputeSize && !size_reruns_columns {
         return LayoutOutput::from_outer_size(container_border_box);
     }
 
