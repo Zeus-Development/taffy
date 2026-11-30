@@ -73,6 +73,7 @@ Branch: viper/taffy-0.15.0
 | `aspect-ratio-layout-unit` | a size through an aspect ratio is truncated toward zero to the layout unit, 1/64 px, as an integer division of layout units truncates, once the single-precision error of the ratio is absorbed, so a flex item's ratio size is a layout unit before an embedder rounds the item's size (CSS Sizing 4, `aspect-ratio`; the section below) | none (no register entry existed; Viper issue #1014, L1-ASPECT-RATIO-2) | fork: `aspect_ratio::a_size_through_an_aspect_ratio_is_truncated_to_the_layout_unit`, `a_whole_layout_unit_through_an_inexact_ratio_is_not_cut`; Viper: `viper-layout::aspect_ratio a_flex_columns_ratio_sizes_are_truncated_to_the_layout_unit` | MIT (Viper's own change; the rule follows Chromium's BSD-licensed `length_utils.cc`, no code copied) | candidate; never offered without the owner |
 | `aspect-ratio-limits` | a box's minimum and maximum sizes go through its aspect ratio only into an axis whose size is `auto`, never into a definite size (a `min-height` no longer widens a box of definite width), in block layout, its root and a leaf's minimum (CSS Sizing 4, aspect-ratio size transfers) | none (no register entry existed; Viper issue #1014, L1-ASPECT-RATIO-2) | fork: `aspect_ratio::a_minimum_or_maximum_height_does_not_change_a_definite_width`; Viper: `viper-layout::aspect_ratio a_minimum_or_maximum_height_does_not_change_a_definite_width` | MIT (Viper's own change, from the specification; no browser source read) | candidate; never offered without the owner |
 | `aspect-ratio-content-minimum` | where a box's automatic minimum height is content-based (a preferred aspect ratio, `min-height: auto`, neither replaced nor a scroll container), its height through the ratio is a floor for its content's height, in block, leaf and flex row layout; the ratio's height is in the box `box-sizing` names (CSS Sizing 4, automatic content-based minimum sizes) | none (no register entry existed; Viper issue #1014, L1-ASPECT-RATIO-2) | fork: `aspect_ratio::a_ratio_box_grows_to_its_content_unless_its_minimum_is_set_or_it_clips`, `a_content_box_ratio_box_is_sized_through_its_content_box`, `a_flex_items_content_floors_its_ratio_height_from_a_definite_width`; Viper: `viper-layout::aspect_ratio a_ratio_box_grows_to_its_text_in_block_and_flex_layout` | MIT (Viper's own change, from the specification; no browser source read) | candidate; never offered without the owner |
+| `grid-first-baseline-own` | a grid container whose first row has no baseline-sharing group takes its first item's own first baseline from the item's final layout, else one synthesized from the item's border box, a scroll container's clamped to its border box (CSS Grid 2, grid container baselines, step 3) | `adr:layout-inline-formatting` (Viper issue #3161, INLINE-GRID-SHRINK-TO-FIT-1) | fork: `tests/viper_patches.rs` `a_grid_takes_its_first_items_own_first_baseline`, `a_grids_first_item_without_a_baseline_or_scrolling_keeps_its_border_box`; Viper: `viper-layout::atomic an_inline_grid_on_the_baseline_shrink_wraps_as_an_atom` | MIT (Viper's own change, from the specification; no browser source read) | candidate; never offered without the owner |
 
 ### `grid-fr-carry`
 
@@ -633,6 +634,34 @@ to its text (`block-15-aspect-ratio`'s `#t`, 154px).
 - **Limits.** The inline-axis content-based minimum (a box whose height
   determines its width) is not applied.
 
+### `grid-first-baseline-own`
+
+`src/compute/grid/mod.rs`. A grid container's first baseline comes from
+its first row (CSS Grid 2, grid container baselines). With no item there
+in a baseline-sharing group, step 3 takes the first item's own first
+baseline, and synthesizes one from its border box only when it has none.
+Upstream took that item's bottom edge whether it had a baseline or not
+(`item.baseline` is set only for baseline-aligned items), so a grid
+holding a line of text had its baseline at the line's bottom, 22px down
+instead of 17px, and every box aligned with it moved.
+
+- **The patch.** Without a baseline-sharing group (and without
+  `last-baseline`'s last-baseline group), the container's first baseline
+  is the first item's top plus its own first baseline from its final
+  layout (`final_baselines.first`, which `last-baseline` keeps), clamped to
+  its border box when it is a scroll container, as a baseline-aligned
+  item's is; an item without one keeps the bottom edge
+  (`own_first_baseline`). A baseline-sharing group is unchanged.
+- **Where it shows.** Any grid container aligned by its first baseline:
+  an inline grid on its line's baseline (which Viper laid out as a block
+  until this patch, Viper issue #3161), a grid as a baseline-aligned flex
+  or grid item, a grid in a table cell on its row's baseline.
+- **Tests.** `a_grid_takes_its_first_items_own_first_baseline` fails
+  without the patch (the line beside the grid is 24px down, not 0);
+  `a_grids_first_item_without_a_baseline_or_scrolling_keeps_its_border_box`
+  passes both ways.
+- **Upstream.** Upstream `main` has the same code.
+
 ## Upstream work evaluated
 
 Upstream work in progress read on 2026-10-17 for these patches (upstream
@@ -710,3 +739,4 @@ Each Viper revision that moves its pin to this branch.
 | L1-FLOATS-2 | the last commit of the range that adds this row | `shrink-to-fit-percentages` |
 | L1-CAPTION-CALC-1 | the last commit of the range that adds this row | `indefinite-calc-percentage` |
 | L1-ASPECT-RATIO-2 | the last commit of the range that adds this row | `aspect-ratio-layout-unit`, `aspect-ratio-limits`, `aspect-ratio-content-minimum` |
+| INLINE-GRID-SHRINK-TO-FIT-1 | the last commit of the range that adds this row | `grid-first-baseline-own` |
