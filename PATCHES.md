@@ -77,7 +77,7 @@ Branch: viper/taffy-0.15.0
 | `flex-replaced-containing-width` | a replaced item of a row whose inner main size is definite is measured, for its flex base size and its automatic minimum, with that size as its containing block's width (`parent_size`), the available spaces unchanged, so a replaced element with a preferred aspect ratio and no natural size can take the stretch fit into the row as its min-content and max-content widths (CSS Sizing 3 §5.1) | none (no register entry existed; Viper issue #3156, TAFFY-FLEX-RATIO-ONLY-BASIS-1) | fork: `tests/viper_patches.rs` `a_replaced_row_item_is_measured_in_the_rows_definite_width`, `only_a_replaced_item_of_a_definite_row_gets_its_width`; Viper: `viper-layout::replaced a_ratio_only_flex_item_fills_a_definite_row` | MIT (Viper's own change, from the specification; no browser source read) | candidate; never offered without the owner |
 | `grid-size-rerun-columns` | a grid whose width is measured (`RunMode::ComputeSize` with no known width) goes on to size its rows and its columns again (CSS Grid 2 section 12.1, step 3) when an item crossing an intrinsic column has a preferred aspect ratio and a percentage height, minimum height or maximum height, so the item's width through its ratio from its sized rows reaches the grid's measured width | none (no register entry existed; Viper issue #3158, TAFFY-GRID-PERCENT-HEIGHT-BASIS-1) | fork: `tests/viper_patches.rs` `a_measured_grid_sizes_its_columns_again_after_its_rows`, `a_measured_grid_without_a_row_height_keeps_its_columns`; Viper: `viper-layout::replaced a_measured_grids_ratio_item_takes_its_width_from_its_rows` | MIT (Viper's own change, from the specification; no browser source read) | candidate; never offered without the owner |
 | `grid-compressible-inline-only` | a compressible replaced grid item's indefinite percentage preferred or maximum size resolves against zero for its minimum contribution in the inline axis only, not the block axis, as WPT's tentative `css/css-grid/grid-items/replaced-element-016` and `-017` expect; CSS Sizing 3 section 5.2.2 names both axes, and csswg-drafts issue 12133 (open) asks it to match the inline-only reading | none (no register entry existed; Viper issue #3158, TAFFY-GRID-PERCENT-HEIGHT-BASIS-1) | fork: `tests/viper_patches.rs` `a_replaced_grid_items_percentage_height_keeps_its_rows_minimum`; Viper: `viper-layout::replaced a_replaced_grid_items_percentage_height_keeps_its_rows_minimum`, and the vendored WPT pages above | MIT (Viper's own change, from WPT; no browser source read) | candidate; never offered without the owner; revisit when csswg-drafts issue 12133 is resolved |
-| `flex-basis-own-cross-limits` | a flex item's base size is measured within its own cross-axis minimum and maximum only, never within limits transferred from its main-axis minimum and maximum through its aspect ratio, which keep clamping its hypothetical main size and its automatic minimum (CSS Flexbox 1 §9.2 step 3; CSS Sizing 4, aspect-ratio size transfers) | none (no register entry existed; Viper issue #3184, LAYOUT-FLEX-REPLACED-BASIS-UNCLAMPED-1) | fork: `tests/viper_patches.rs` `a_flex_base_size_ignores_a_main_maximum_through_the_ratio`; Viper: `viper-layout::replaced a_natural_size_flex_items_base_size_ignores_its_maximum` | MIT (Viper's own change, from the specification; no browser source read) | candidate; never offered without the owner |
+| `flex-basis-own-cross-limits` | a definite or stretched cross size that a flex item's base size is measured with is clamped by the item's own cross-axis minimum and maximum only, never by limits transferred from its main-axis minimum and maximum through its aspect ratio; those still bound the cross-axis available space and clamp the hypothetical main size and the automatic minimum; a row sized from its items sums their base sizes within their maximums (CSS Flexbox 1 §9.2 step 3; CSS Sizing 4, aspect-ratio size transfers) | none (no register entry existed; Viper issue #3184, LAYOUT-FLEX-REPLACED-BASIS-UNCLAMPED-1) | fork: `tests/viper_patches.rs` `a_flex_base_size_ignores_a_main_maximum_through_the_ratio`, `a_content_sized_rows_width_takes_its_items_maximums`; Viper: `viper-layout::replaced a_natural_size_flex_items_base_size_ignores_its_maximum` | MIT (Viper's own change, from the specification; no browser source read) | candidate; never offered without the owner |
 
 ### `grid-fr-carry`
 
@@ -740,29 +740,42 @@ expect the block-axis contribution uncompressed (a canvas at `block-size: 100%` 
 ignores the item's main-axis minimum and maximum; only the hypothetical
 main size is clamped by them (CSS Flexbox 1 §9.2 step 3,
 https://drafts.csswg.org/css-flexbox-1/#algo-main-item). Upstream clamps
-the cross-axis available space and the definite or stretched cross size
-of the base-size measure by the item's minimum and maximum *transferred*
-through its aspect ratio (`maybe_apply_aspect_ratio`, csswg-drafts issue
-10997). For an item whose cross size is `auto`, that transfer turns its
-main-axis limits into cross-axis ones: a 500 × 50 image with
-`max-width: 150px` gets a maximum height of 15, is measured stretched to
-15 high, and its base size through its ratio is 150. Beside a 250px item
-in a 300px row it then shrinks from 150, to 112.5 (and the other item to
-187.5), where Chrome 158 shrinks it from 500 to its maximum and gives
-150 and 150.
+the definite cross size of the base-size measure, and the stretched cross
+size it takes from the cross-axis available space, by the item's minimum
+and maximum *transferred* through its aspect ratio
+(`maybe_apply_aspect_ratio`, csswg-drafts issue 10997). For an item whose
+cross size is `auto`, that transfer turns its main-axis limits into
+cross-axis ones: a stretched 500 × 50 image with `max-width: 150px` in a
+row of indefinite height is measured 15 high, so its base size through its
+ratio is 150. Beside a 250px item in a 300px row it then shrinks from 150,
+to 112.5 (and the other item to 187.5), where Chrome 158 shrinks it from
+500 to its maximum and gives 150 and 150.
 
-- **The patch.** The base-size measure (step E, case B's cross size and
-  the automatic minimum's measure, which share the cross available space
-  and known size) clamps the cross axis by the item's own cross-axis
-  minimum and maximum only. The transferred limits still clamp the
-  hypothetical main size and the content size suggestion of the automatic
-  minimum (CSS Sizing 4's transfers), so those, and the compressible rule's
-  zero minimum, are unchanged.
+- **The patch.** The item's definite cross size, and its stretched cross
+  size, are clamped by its own cross-axis minimum and maximum only. The
+  cross-axis available space keeps upstream's transferred limits: there
+  they size the item's content (a column item with `max-height: 20px` and
+  `aspect-ratio: 2` wraps its text within 40px, upstream's
+  `aspect_ratio_flex_column_fill_max_width` fixtures, Chrome's 40 × 20),
+  and they still clamp the hypothetical main size and the content size
+  suggestion of the automatic minimum.
+- **The container's width from its items.** A row whose width comes from
+  its items under a definite available width (a float's flex box, an
+  `inline-flex` being sized; `determine_container_main_size`) summed their
+  flex base sizes floored by their minimums but not capped by their
+  maximums. Upstream's clamped base size hid that for these items; with the
+  base size of 500 the float's row above was 750 wide. The sum now takes
+  each base size within the item's maximum (its own, or one transferred
+  from its cross-axis maximum: `max_main_size`), as its hypothetical main
+  size does, so the row is 400 wide, as in Chrome 158. This also caps a
+  non-replaced item's base size by its maximum there.
 - **Where it shows.** A replaced or `aspect-ratio` item with a main-axis
-  maximum (or minimum) and an `auto` cross size that flexes against other
-  items: `img { max-width: 100% }` in a navigation row.
+  maximum or minimum, stretched or with a definite cross size, that flexes
+  against other items: `img { max-width: 100% }` in a navigation row.
 - **Tests.** `a_flex_base_size_ignores_a_main_maximum_through_the_ratio`
-  fails without the patch (112.5 and 187.5; 225 and 75).
+  fails without the patch (112.5 and 187.5; 225 and 75);
+  `a_content_sized_rows_width_takes_its_items_maximums` checks the row's
+  width (400); the upstream fixture suite passes with it.
 - **Upstream.** Upstream `main` has the same code.
 
 ## Upstream work evaluated
