@@ -2731,7 +2731,7 @@ fn a_transferred_minimum_is_not_a_specified_minimum() {
 #[test]
 fn a_blocks_measured_width_reads_its_childrens_percentage_heights() {
     let block = |height| Style {
-        align_self: Some(AlignSelf::FlexStart),
+        align_self: Some(AlignSelf::FLEX_START),
         size: Size { width: auto(), height },
         ..Default::default()
     };
@@ -2753,7 +2753,7 @@ fn a_definite_cross_size_ignores_a_transferred_maximum() {
         let image = Style {
             item_is_replaced: true,
             aspect_ratio: Some(10.0),
-            align_self: Some(AlignSelf::FlexStart),
+            align_self: Some(AlignSelf::FLEX_START),
             size: Size { width: auto(), height },
             max_size: Size { width: length(150.0), height: auto() },
             ..Default::default()
