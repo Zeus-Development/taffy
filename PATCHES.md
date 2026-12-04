@@ -81,6 +81,7 @@ Branch: viper/taffy-0.15.0
 | `grid-size-rerun-unstretched` | under `grid-size-rerun-columns`, a measured grid's columns sized again (CSS Grid 2 section 12.1, step 3) keep the width the measure was given, indefinite, instead of the first column pass's sum, so 11.8 does not stretch the re-sized `auto` columns back into it | none (no register entry existed; Viper issue #3202, LAYOUT-REPLACED-TRANSFERRED-MAX-1) | fork: `tests/viper_patches.rs` `a_measured_grids_columns_sized_again_do_not_stretch`; Viper: `viper-layout::replaced a_replaced_items_maximum_height_reaches_its_measured_grids_column` | MIT (Viper's own change, from the specification; no browser source read) | candidate; never offered without the owner |
 | `grid-transferred-min-not-specified` | a grid item's minimum contribution takes the axis's own specified minimum only, never one transferred through its preferred aspect ratio from the other axis, which is not a specified minimum (CSS Sizing 4 sections 4.2 and 5.1), so the automatic minimum still applies | none (no register entry existed; Viper issue #3202, LAYOUT-REPLACED-TRANSFERRED-MAX-1) | fork: `tests/viper_patches.rs` `a_transferred_minimum_is_not_a_specified_minimum`; Viper: `viper-layout::replaced a_replaced_grid_items_min_width_keeps_its_rows_minimum` | MIT (Viper's own change, from the specification; no browser source read) | candidate; never offered without the owner |
 | `block-intrinsic-percent-height` | a block's content-based width measures its children with its definite content height as their containing block's height, so their percentage heights, minimum heights and maximum heights resolve and reach its width through their ratios (CSS 2.1 section 10.5, CSS Sizing 3 section 5.2.1, CSS Sizing 4 section 4.2); an indefinite height stays unresolved | none (no register entry existed; Viper issue #3202, LAYOUT-REPLACED-TRANSFERRED-MAX-1) | fork: `tests/viper_patches.rs` `a_blocks_measured_width_reads_its_childrens_percentage_heights`; Viper: `viper-layout::replaced a_blocks_shrink_to_fit_width_reads_its_replaced_childs_percentage_heights` | MIT (Viper's own change, from the specification; no browser source read) | candidate; never offered without the owner |
+| `flex-definite-cross-own-limits` | a flex item's hypothetical cross size, when its own style sets it, is clamped by its own cross-axis minimum and maximum only; limits transferred through its aspect ratio from the main axis clamp an automatic cross size only (CSS Sizing 4 section 4.2) | none (no register entry existed; Viper issue #3202, LAYOUT-REPLACED-TRANSFERRED-MAX-1) | fork: `tests/viper_patches.rs` `a_definite_cross_size_ignores_a_transferred_maximum`; Viper: `viper-layout::replaced a_flex_items_definite_height_ignores_its_maximum_width_through_the_ratio` | MIT (Viper's own change, from the specification; no browser source read) | candidate; never offered without the owner |
 
 ### `grid-fr-carry`
 
@@ -856,6 +857,26 @@ give 40px.
   both ways.
 - **Upstream.** Upstream `main` has the same code.
 
+### `flex-definite-cross-own-limits`
+
+`src/compute/flexbox.rs`, `determine_hypothetical_cross_size`. CSS Sizing 4
+section 4.2 transfers an item's minimum and maximum through its preferred
+aspect ratio into the other axis as limits of an automatic size there. Taffy
+clamped every hypothetical cross size by the transferred limits, a definite
+one too: a 500 × 50 image at `height: 50px; max-width: 150px` in a flex row
+took its maximum width through its ratio, 15, as a maximum height, and was
+150 × 15, where its height is the 50px it sets and Chrome 158 gives
+150 × 50.
+
+- **The patch.** A cross size the item's own style sets (not `auto`) is
+  clamped by the item's own cross-axis minimum and maximum; an automatic
+  cross size, transferred from a definite main size, keeps the transferred
+  limits, as upstream.
+- **Tests.** `a_definite_cross_size_ignores_a_transferred_maximum` fails
+  without the patch (150 × 15); its `height: auto` case is 150 × 15 both
+  ways.
+- **Upstream.** Upstream `main` has the same code.
+
 ## Upstream work evaluated
 
 Upstream work in progress read on 2026-10-17 for these patches (upstream
@@ -937,4 +958,4 @@ Each Viper revision that moves its pin to this branch.
 | TAFFY-FLEX-RATIO-ONLY-BASIS-1 | the last commit of the range that adds this row | `flex-replaced-containing-width` |
 | TAFFY-GRID-PERCENT-HEIGHT-BASIS-1 | the last commit of the range that adds these rows | `grid-size-rerun-columns`, `grid-compressible-inline-only` |
 | LAYOUT-FLEX-REPLACED-BASIS-UNCLAMPED-1 | the last commit of the range that adds this row | `flex-basis-own-cross-limits` |
-| LAYOUT-REPLACED-TRANSFERRED-MAX-1 | the last commit of the range that adds these rows | `grid-size-rerun-unstretched`, `grid-transferred-min-not-specified`, `block-intrinsic-percent-height` |
+| LAYOUT-REPLACED-TRANSFERRED-MAX-1 | the last commit of the range that adds these rows | `grid-size-rerun-unstretched`, `grid-transferred-min-not-specified`, `block-intrinsic-percent-height`, `flex-definite-cross-own-limits` |

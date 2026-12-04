@@ -2731,3 +2731,45 @@ fn a_blocks_measured_width_reads_its_childrens_percentage_heights() {
     assert_eq!(half_height_canvas_in(block(length(80.0)), Style::default()), [(40.0, 40.0), (40.0, 80.0)]);
     assert_eq!(half_height_canvas_in(block(auto()), Style::default()), [(100.0, 100.0), (100.0, 100.0)]);
 }
+
+// VIPER-PATCH(flex-definite-cross-own-limits): a definite cross size is clamped by the item's own cross-axis limits,
+// never by ones transferred through its ratio.
+
+/// A 500 × 50 replaced leaf (10:1) at `height: 50px; max-width: 150px` alone in a 300px row: its width through the
+/// ratio, 500, is clamped to 150, and its definite height stays 50 (Chrome 158: 150 × 50). Upstream clamped the height
+/// by the maximum width through the ratio, 15. At `height: auto` the transferred maximum applies: 150 × 15 both ways.
+#[test]
+fn a_definite_cross_size_ignores_a_transferred_maximum() {
+    let sized = |height: Dimension| {
+        let mut taffy: TaffyTree<()> = TaffyTree::new();
+        taffy.disable_rounding();
+        let image = Style {
+            item_is_replaced: true,
+            aspect_ratio: Some(10.0),
+            align_self: Some(AlignSelf::FlexStart),
+            size: Size { width: auto(), height },
+            max_size: Size { width: length(150.0), height: auto() },
+            ..Default::default()
+        };
+        let leaf = taffy.new_leaf(image).unwrap();
+        let root = taffy.new_with_children(row_of(length(300.0), FlexDirection::Row), &[leaf]).unwrap();
+        taffy
+            .compute_layout_with_measure(root, Size::MAX_CONTENT, |inputs, _, _, style| {
+                compute_leaf_layout(
+                    inputs,
+                    style,
+                    |_, _| 0.0,
+                    |known, _| match (known.width, known.height) {
+                        (Some(width), height) => Size { width, height: height.unwrap_or(width / 10.0) },
+                        (None, Some(height)) => Size { width: height * 10.0, height },
+                        (None, None) => Size { width: 500.0, height: 50.0 },
+                    },
+                )
+            })
+            .unwrap();
+        let size = taffy.layout(leaf).unwrap().size;
+        (size.width, size.height)
+    };
+    assert_eq!(sized(length(50.0)), (150.0, 50.0));
+    assert_eq!(sized(auto()), (150.0, 15.0));
+}

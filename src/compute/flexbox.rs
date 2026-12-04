@@ -2179,11 +2179,18 @@ fn determine_hypothetical_cross_size(
         let transferred_min_cross = child.min_size.maybe_apply_aspect_ratio(child.aspect_ratio).cross(constants.dir);
         let transferred_max_cross = child.max_size.maybe_apply_aspect_ratio(child.aspect_ratio).cross(constants.dir);
 
-        let child_cross = child
-            .size
-            .cross(constants.dir)
-            .maybe_clamp(transferred_min_cross, transferred_max_cross)
-            .maybe_max(padding_border_sum);
+        // VIPER-PATCH(flex-definite-cross-own-limits): a cross size the item's own style sets is clamped by its own
+        // cross-axis minimum and maximum only. A limit transferred through the aspect ratio from the main axis
+        // applies to an automatic size, never to a definite one (CSS Sizing 4 section 4.2): a 500 × 50 image at
+        // `height: 50px; max-width: 150px` keeps its 50px height, where its maximum width through the ratio, 15,
+        // clamped it.
+        let (cross_min, cross_max) = if child.size_style.cross(constants.dir).is_auto() {
+            (transferred_min_cross, transferred_max_cross)
+        } else {
+            (child.min_size.cross(constants.dir), child.max_size.cross(constants.dir))
+        };
+        let child_cross =
+            child.size.cross(constants.dir).maybe_clamp(cross_min, cross_max).maybe_max(padding_border_sum);
 
         let child_available_cross = available_space
             .cross(constants.dir)
