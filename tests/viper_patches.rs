@@ -2726,11 +2726,15 @@ fn a_transferred_minimum_is_not_a_specified_minimum() {
 // height while its width is measured.
 
 /// In a block 80px high the canvas's maximum is 40px, so the block's measured width is 40 (Chrome 158: 40 × 80;
-/// upstream: 100, its natural width). A block with no height (the cyclic case) leaves it unresolved, so the block is
-/// the natural 100 wide both ways.
+/// upstream: 100, its natural width). A block with no height (the cyclic case), not stretched by the row, leaves it
+/// unresolved, so the block is the natural 100 wide both ways.
 #[test]
 fn a_blocks_measured_width_reads_its_childrens_percentage_heights() {
-    let block = |height| Style { size: Size { width: auto(), height }, ..Default::default() };
+    let block = |height| Style {
+        align_self: Some(AlignSelf::FlexStart),
+        size: Size { width: auto(), height },
+        ..Default::default()
+    };
     assert_eq!(half_height_canvas_in(block(length(80.0)), Style::default()), [(40.0, 40.0), (40.0, 80.0)]);
     assert_eq!(half_height_canvas_in(block(auto()), Style::default()), [(100.0, 100.0), (100.0, 100.0)]);
 }
