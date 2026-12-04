@@ -682,7 +682,7 @@ fn compute_inner(
         // VIPER-PATCH(block-intrinsic-percent-height): the definite content height the children's percentages read.
         let intrinsic_width =
             determine_content_based_container_width(tree, &items, available_width, container_content_box_size.height)
-            + content_box_inset.horizontal_axis_sum();
+                + content_box_inset.horizontal_axis_sum();
         intrinsic_width.maybe_clamp(min_size.width, max_size.width).maybe_max(Some(padding_border_size.width))
     });
 
