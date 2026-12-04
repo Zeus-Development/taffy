@@ -2642,7 +2642,8 @@ fn a_flex_base_size_ignores_a_main_maximum_through_the_ratio() {
 
 /// A row whose width comes from its items (a float's or an inline flex box's, here under a definite 1000px available
 /// width) sums their flex base sizes within their maximums, as their hypothetical main sizes are: the image with a
-/// maximum width of 150 beside a 250px item makes the row 400 wide, as in Chrome 158, not 750 (its base size of 500).
+/// maximum width of 150 beside a 250px item makes the row 400 wide, as in Chrome 158 (a float's flex box), not 750 (its
+/// base size of 500); beside a 50px item, 200 (an `inline-flex`'s), not 550.
 #[test]
 fn a_content_sized_rows_width_takes_its_items_maximums() {
     let capped = Style {
@@ -2651,8 +2652,10 @@ fn a_content_sized_rows_width_takes_its_items_maximums() {
         ..Default::default()
     };
     let available = Size { width: AvailableSpace::Definite(1000.0), height: AvailableSpace::MaxContent };
-    let laid = natural_size_leaf_in(row_of(auto(), FlexDirection::Row), capped, 250.0, available);
+    let laid = natural_size_leaf_in(row_of(auto(), FlexDirection::Row), capped.clone(), 250.0, available);
     assert_eq!(laid, [150.0, 250.0, 400.0]);
+    let laid = natural_size_leaf_in(row_of(auto(), FlexDirection::Row), capped, 50.0, available);
+    assert_eq!(laid, [150.0, 50.0, 200.0]);
 }
 
 // The three patches of LAYOUT-REPLACED-TRANSFERRED-MAX-1: a replaced item's limits reach its intrinsic contributions

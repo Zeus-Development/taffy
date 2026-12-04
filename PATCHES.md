@@ -779,7 +779,9 @@ to 112.5 (and the other item to 187.5), where Chrome 158 shrinks it from
 - **Tests.** `a_flex_base_size_ignores_a_main_maximum_through_the_ratio`
   fails without the patch (112.5 and 187.5; 225 and 75);
   `a_content_sized_rows_width_takes_its_items_maximums` checks the row's
-  width (400); the upstream fixture suite passes with it.
+  width (400 beside a 250px item, Viper's float case f1; 200 beside a 50px
+  item, its `inline-flex` case i1; 750 and 550 with the base-size change
+  alone); the upstream fixture suite passes with it, unchanged.
 - **Upstream.** Upstream `main` has the same code.
 
 ### `grid-size-rerun-unstretched`
