@@ -2584,3 +2584,51 @@ fn a_replaced_grid_items_percentage_height_keeps_its_rows_minimum() {
         assert_eq!(laid[1], (300.0, 26.0));
     }
 }
+
+// VIPER-PATCH(flex-basis-own-cross-limits): a flex item's base size is measured within its own cross-axis limits,
+// never within ones transferred from its main-axis limits through its aspect ratio.
+
+/// Lays out a 500 × 50 replaced leaf of style `image` (its natural size, 10:1, its width through the ratio from a
+/// known height) beside a `width × 5` item, in a 300px row. Returns both widths.
+fn beside_a_natural_size_leaf(image: Style, width: f32) -> [LayoutFloat; 2] {
+    let mut taffy: TaffyTree<()> = TaffyTree::new();
+    taffy.disable_rounding();
+    let image = Style { item_is_replaced: true, aspect_ratio: Some(10.0), ..image };
+    let leaf = taffy.new_leaf(image).unwrap();
+    let beside = Style { size: Size { width: length(width), height: length(5.0) }, ..Default::default() };
+    let beside = taffy.new_leaf(beside).unwrap();
+    let root = taffy.new_with_children(row_of(length(300.0), FlexDirection::Row), &[leaf, beside]).unwrap();
+    taffy
+        .compute_layout_with_measure(root, Size::MAX_CONTENT, move |inputs, node, _, style| {
+            compute_leaf_layout(
+                inputs,
+                style,
+                |_, _| 0.0,
+                |known, _| match (node == leaf, known.width, known.height) {
+                    (false, width, height) => Size { width: width.unwrap_or(0.0), height: height.unwrap_or(0.0) },
+                    (true, Some(width), height) => Size { width, height: height.unwrap_or(width / 10.0) },
+                    (true, None, Some(height)) => Size { width: height * 10.0, height },
+                    (true, None, None) => Size { width: 500.0, height: 50.0 },
+                },
+            )
+        })
+        .unwrap();
+    [leaf, beside].map(|node| taffy.layout(node).unwrap().size.width)
+}
+
+/// With `min-width: 0` and a maximum width of 150, the image's flex base size is its natural 500, so it shrinks to
+/// its maximum and freezes, and a 250px item beside it takes the other 150 (Chrome 158: 150 and 150). Upstream
+/// measured the base size with the maximum's height through the ratio, 15, as its stretched height, which gave a
+/// base size of 150 and widths of 112.5 and 187.5.
+#[test]
+fn a_flex_base_size_ignores_a_main_maximum_through_the_ratio() {
+    let capped = Style {
+        min_size: Size { width: length(0.0), height: auto() },
+        max_size: Size { width: length(150.0), height: auto() },
+        ..Default::default()
+    };
+    assert_eq!(beside_a_natural_size_leaf(capped.clone(), 250.0), [150.0, 150.0]);
+    // A maximum of 300 (`max-width: 100%`) beside a 100px item: 250 and 50, upstream 225 and 75.
+    let full = Style { max_size: Size { width: length(300.0), height: auto() }, ..capped };
+    assert_eq!(beside_a_natural_size_leaf(full, 100.0), [250.0, 50.0]);
+}

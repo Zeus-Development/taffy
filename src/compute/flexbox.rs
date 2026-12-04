@@ -1087,8 +1087,14 @@ fn determine_flex_base_size(
         // https://github.com/w3c/csswg-drafts/issues/10997
         let transferred_min_size = child.min_size.maybe_apply_aspect_ratio(child.aspect_ratio);
         let transferred_max_size = child.max_size.maybe_apply_aspect_ratio(child.aspect_ratio);
-        let child_min_cross = transferred_min_size.cross(dir);
-        let child_max_cross = transferred_max_size.cross(dir);
+        // VIPER-PATCH(flex-basis-own-cross-limits): the flex base size is measured within the item's own cross-axis
+        // minimum and maximum, never within ones transferred from its main-axis limits through its aspect ratio. The
+        // flex base size ignores the item's main-axis minimum and maximum, which only clamp the hypothetical main
+        // size (CSS Flexbox 1 §9.2 step 3, https://drafts.csswg.org/css-flexbox-1/#algo-main-item), so a 500 × 50
+        // image with `max-width: 150px` has a flex base size of 500, as in Chrome 158. Upstream's transferred maximum
+        // height (15) became the stretched cross size the item was measured with, which gave a base size of 150.
+        let child_min_cross = child.min_size.cross(dir);
+        let child_max_cross = child.max_size.cross(dir);
 
         // Clamp available space by min- and max- size
         let cross_axis_available_space: AvailableSpace = match available_space.cross(dir) {
@@ -1115,10 +1121,8 @@ fn determine_flex_base_size(
             // Clamp the definite cross size by the cross min/max sizes so that sizes
             // transferred through an intrinsic aspect ratio (e.g. for replaced elements)
             // are based on the used cross size.
-            ckd.set_cross(
-                dir,
-                ckd.cross(dir).maybe_clamp(transferred_min_size.cross(dir), transferred_max_size.cross(dir)),
-            );
+            // VIPER-PATCH(flex-basis-own-cross-limits): by its own cross-axis limits only, as above.
+            ckd.set_cross(dir, ckd.cross(dir).maybe_clamp(child_min_cross, child_max_cross));
             if child.align_self == AlignSelf::STRETCH
                 && !child.margin_is_auto.cross_start(constants.dir)
                 && !child.margin_is_auto.cross_end(constants.dir)
