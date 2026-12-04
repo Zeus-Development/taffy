@@ -679,7 +679,9 @@ fn compute_inner(
     // 2. Compute container width
     let container_outer_width = known_dimensions.width.unwrap_or_else(|| {
         let available_width = available_space.width.maybe_sub(content_box_inset.horizontal_axis_sum());
-        let intrinsic_width = determine_content_based_container_width(tree, &items, available_width)
+        // VIPER-PATCH(block-intrinsic-percent-height): the definite content height the children's percentages read.
+        let intrinsic_width =
+            determine_content_based_container_width(tree, &items, available_width, container_content_box_size.height)
             + content_box_inset.horizontal_axis_sum();
         intrinsic_width.maybe_clamp(min_size.width, max_size.width).maybe_max(Some(padding_border_size.width))
     });
@@ -1119,9 +1121,17 @@ fn determine_content_based_container_width(
     tree: &mut impl LayoutPartialTree,
     items: &[BlockItem],
     available_width: AvailableSpace,
+    // VIPER-PATCH(block-intrinsic-percent-height): the container's content height, when definite.
+    definite_height: Option<LayoutFloat>,
     // VIPER-PATCH(layout-float-alias): the alias.
 ) -> LayoutFloat {
     let available_space = Size { width: available_width, height: AvailableSpace::MinContent };
+    // VIPER-PATCH(block-intrinsic-percent-height): a child's percentage height, minimum height or maximum height
+    // resolves against the container's definite height while its width is measured (CSS 2.1 section 10.5, CSS Sizing
+    // 3 section 5.2.1), so a replaced child transfers that size through its ratio into the container's intrinsic
+    // width (CSS Sizing 4 section 4.2): an image at `max-height: 50%` in an 80px block adds 40px for a 1:1 ratio. An
+    // indefinite height (the cyclic case) stays unresolved, as upstream.
+    let parent_size = Size { width: None, height: definite_height };
 
     let mut max_child_width = 0.0;
     #[cfg(feature = "float_layout")]
@@ -1143,7 +1153,8 @@ fn determine_content_based_container_width(
             tree.measure_child_size(
                 item.node_id,
                 known_dimensions,
-                Size::NONE,
+                // VIPER-PATCH(block-intrinsic-percent-height): was `Size::NONE`.
+                parent_size,
                 Size { width: item_available_width, height: available_space.height },
                 SizingMode::InherentSize,
                 crate::AbsoluteAxis::Horizontal,

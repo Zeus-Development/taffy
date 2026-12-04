@@ -649,6 +649,8 @@ fn grid_layout<Tree: LayoutGridContainer>(
     );
     // VIPER-PATCH(layout-float-alias): the alias.
     let initial_column_sum = columns.iter().map(|track| track.base_size).sum::<LayoutFloat>();
+    // VIPER-PATCH(grid-size-rerun-unstretched): the width the measure was given, before the estimate below.
+    let given_inner_width = inner_node_size.width;
     inner_node_size.width = inner_node_size.width.or_else(|| initial_column_sum.into());
 
     // If only the container's width has been requested then we can skip sizing the rows entirely (which avoids
@@ -747,6 +749,13 @@ fn grid_layout<Tree: LayoutGridContainer>(
     // The container's size is now determined, so percentages resolve against its content box when re-running track sizing.
     // This may be a no-op if the container's size was known upfront (in which case it already equals `inner_node_size`).
     inner_node_size = container_content_box.map(Some);
+    // VIPER-PATCH(grid-size-rerun-unstretched): a measured grid's width is what step 3 finds, not the first column
+    // pass's sum, so the columns sized again have no definite width to stretch their `auto` tracks into (11.8): a
+    // canvas at `max-height: 50%` whose row is its natural 100px gives a 50px column, which the first pass's 100px
+    // would stretch back to 100px. Its rows keep their definite height, which the items' percentages read.
+    if size_reruns_columns {
+        inner_node_size.width = given_inner_width;
+    }
 
     // Column sizing must be re-run (once) if:
     //   - The grid container's width was initially indefinite and there are any columns with percentage track sizing functions

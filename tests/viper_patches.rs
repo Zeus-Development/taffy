@@ -2632,3 +2632,80 @@ fn a_flex_base_size_ignores_a_main_maximum_through_the_ratio() {
     let full = Style { max_size: Size { width: length(300.0), height: auto() }, ..capped };
     assert_eq!(beside_a_natural_size_leaf(full, 100.0), [250.0, 50.0]);
 }
+
+// The three patches of LAYOUT-REPLACED-TRANSFERRED-MAX-1: a replaced item's limits reach its intrinsic contributions
+// through its ratio.
+
+/// Lays out a 100 × 100 replaced leaf, 1:1, at `max-height: 50%` with the extra style `leaf`, as the only child of a
+/// box of style `container`, itself the only item of a flex row, so the box's width is measured. The leaf's measure
+/// is a canvas's: its natural size, its height capped at half its containing block's definite height, its width
+/// through the ratio. Returns the leaf's and the box's `(width, height)`.
+fn half_height_canvas_in(container: Style, leaf: Style) -> Vec<(LayoutFloat, LayoutFloat)> {
+    let mut taffy: TaffyTree<()> = TaffyTree::new();
+    taffy.disable_rounding();
+    let leaf = Style {
+        item_is_replaced: true,
+        aspect_ratio: Some(1.0),
+        max_size: Size { width: auto(), height: percent(0.5) },
+        ..leaf
+    };
+    let leaf = taffy.new_leaf(leaf).unwrap();
+    let container = taffy.new_with_children(container, &[leaf]).unwrap();
+    let row = taffy.new_with_children(row_of(auto(), FlexDirection::Row), &[container]).unwrap();
+    taffy
+        .compute_layout_with_measure(row, Size::MAX_CONTENT, |inputs, _, _, style| {
+            compute_leaf_layout(
+                inputs,
+                style,
+                |_, _| 0.0,
+                |known, _| {
+                    let cap = inputs.parent_size.height.map_or(100.0, |height| height * 0.5);
+                    let side = known.width.or(known.height).unwrap_or(LayoutFloat::min(100.0, cap));
+                    Size { width: known.width.unwrap_or(side), height: known.height.unwrap_or(side) }
+                },
+            )
+        })
+        .unwrap();
+    [leaf, container].iter().map(|node| taffy.layout(*node).unwrap().size).map(|s| (s.width, s.height)).collect()
+}
+
+fn grid_of(height: Dimension) -> Style {
+    Style { display: Display::Grid, size: Size { width: auto(), height }, ..Default::default() }
+}
+
+// VIPER-PATCH(grid-size-rerun-unstretched): a measured grid's columns sized again (step 3) have no definite width to
+// stretch into.
+
+/// The row is the canvas's natural 100px; its 50% maximum then gives 50 × 50, and the measured grid's column, sized
+/// again, is 50 wide (Chrome 158: grid 50 × 100). Upstream stretched the re-sized column into the first pass's 100px.
+#[test]
+fn a_measured_grids_columns_sized_again_do_not_stretch() {
+    assert_eq!(half_height_canvas_in(grid_of(auto()), Style::default()), [(50.0, 50.0), (50.0, 100.0)]);
+}
+
+// VIPER-PATCH(grid-transferred-min-not-specified): a minimum transferred through the ratio is not the axis's
+// specified minimum.
+
+/// With `min-width: 0`, the canvas's row keeps its content-based minimum, its natural 100px, so the canvas is
+/// 50 × 50 in a 26px grid (Chrome 158). Upstream took the 0 through the ratio as a minimum height, the row stretched
+/// to the grid's 26px and the canvas was 13 × 13. Without `min-width` it is 50 × 50 both ways.
+#[test]
+fn a_transferred_minimum_is_not_a_specified_minimum() {
+    let zero = Style { min_size: Size { width: length(0.0), height: auto() }, ..Default::default() };
+    for leaf in [zero, Style::default()] {
+        assert_eq!(half_height_canvas_in(grid_of(length(26.0)), leaf), [(50.0, 50.0), (50.0, 26.0)]);
+    }
+}
+
+// VIPER-PATCH(block-intrinsic-percent-height): a block's children's percentage heights resolve against its definite
+// height while its width is measured.
+
+/// In a block 80px high the canvas's maximum is 40px, so the block's measured width is 40 (Chrome 158: 40 × 80;
+/// upstream: 100, its natural width). A block with no height (the cyclic case) leaves it unresolved, so the block is
+/// the natural 100 wide both ways.
+#[test]
+fn a_blocks_measured_width_reads_its_childrens_percentage_heights() {
+    let block = |height| Style { size: Size { width: auto(), height }, ..Default::default() };
+    assert_eq!(half_height_canvas_in(block(length(80.0)), Style::default()), [(40.0, 40.0), (40.0, 80.0)]);
+    assert_eq!(half_height_canvas_in(block(auto()), Style::default()), [(100.0, 100.0), (100.0, 100.0)]);
+}

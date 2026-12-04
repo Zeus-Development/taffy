@@ -888,11 +888,14 @@ impl GridItem {
                     .then(|| self.min_content_contribution_cached(axis, tree, grid_area_size, grid_area_size))
             })
             .or_else(|| {
-                self.min_size
-                    .maybe_resolve(grid_area_size.map(|size| size.unwrap_or(0.0)), |val, basis| tree.calc(val, basis))
-                    .maybe_apply_aspect_ratio(self.aspect_ratio)
-                    .maybe_add(box_sizing_adjustment)
-                    .get(axis)
+                // VIPER-PATCH(grid-transferred-min-not-specified): the axis's own minimum only. A minimum transferred
+                // through the preferred aspect ratio from the other axis is not this axis's specified minimum (CSS
+                // Sizing 4 sections 4.2 and 5.1), so its automatic minimum still applies: a replaced item at
+                // `min-width: 0` keeps its content-based minimum height in its row.
+                let min_size = self
+                    .min_size
+                    .maybe_resolve(grid_area_size.map(|size| size.unwrap_or(0.0)), |val, basis| tree.calc(val, basis));
+                min_size.get(axis).map(|size| size + box_sizing_adjustment.get(axis))
             })
             .or_else(|| self.overflow.get(axis).maybe_into_automatic_min_size())
             .unwrap_or_else(|| {
