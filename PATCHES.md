@@ -78,6 +78,9 @@ Branch: viper/taffy-0.15.0
 | `grid-size-rerun-columns` | a grid whose width is measured (`RunMode::ComputeSize` with no known width) goes on to size its rows and its columns again (CSS Grid 2 section 12.1, step 3) when an item crossing an intrinsic column has a preferred aspect ratio and a percentage height, minimum height or maximum height, so the item's width through its ratio from its sized rows reaches the grid's measured width | none (no register entry existed; Viper issue #3158, TAFFY-GRID-PERCENT-HEIGHT-BASIS-1) | fork: `tests/viper_patches.rs` `a_measured_grid_sizes_its_columns_again_after_its_rows`, `a_measured_grid_without_a_row_height_keeps_its_columns`; Viper: `viper-layout::replaced a_measured_grids_ratio_item_takes_its_width_from_its_rows` | MIT (Viper's own change, from the specification; no browser source read) | candidate; never offered without the owner |
 | `grid-compressible-inline-only` | a compressible replaced grid item's indefinite percentage preferred or maximum size resolves against zero for its minimum contribution in the inline axis only, not the block axis, as WPT's tentative `css/css-grid/grid-items/replaced-element-016` and `-017` expect; CSS Sizing 3 section 5.2.2 names both axes, and csswg-drafts issue 12133 (open) asks it to match the inline-only reading | none (no register entry existed; Viper issue #3158, TAFFY-GRID-PERCENT-HEIGHT-BASIS-1) | fork: `tests/viper_patches.rs` `a_replaced_grid_items_percentage_height_keeps_its_rows_minimum`; Viper: `viper-layout::replaced a_replaced_grid_items_percentage_height_keeps_its_rows_minimum`, and the vendored WPT pages above | MIT (Viper's own change, from WPT; no browser source read) | candidate; never offered without the owner; revisit when csswg-drafts issue 12133 is resolved |
 | `flex-basis-own-cross-limits` | a flex item's base size is measured within its own cross-axis minimum and maximum only, never within limits transferred from its main-axis minimum and maximum through its aspect ratio, which keep clamping its hypothetical main size and its automatic minimum (CSS Flexbox 1 §9.2 step 3; CSS Sizing 4, aspect-ratio size transfers) | none (no register entry existed; Viper issue #3184, LAYOUT-FLEX-REPLACED-BASIS-UNCLAMPED-1) | fork: `tests/viper_patches.rs` `a_flex_base_size_ignores_a_main_maximum_through_the_ratio`; Viper: `viper-layout::replaced a_natural_size_flex_items_base_size_ignores_its_maximum` | MIT (Viper's own change, from the specification; no browser source read) | candidate; never offered without the owner |
+| `grid-size-rerun-unstretched` | under `grid-size-rerun-columns`, a measured grid's columns sized again (CSS Grid 2 section 12.1, step 3) keep the width the measure was given, indefinite, instead of the first column pass's sum, so 11.8 does not stretch the re-sized `auto` columns back into it | none (no register entry existed; Viper issue #3202, LAYOUT-REPLACED-TRANSFERRED-MAX-1) | fork: `tests/viper_patches.rs` `a_measured_grids_columns_sized_again_do_not_stretch`; Viper: `viper-layout::replaced a_replaced_items_maximum_height_reaches_its_column_through_its_ratio` | MIT (Viper's own change, from the specification; no browser source read) | candidate; never offered without the owner |
+| `grid-transferred-min-not-specified` | a grid item's minimum contribution takes the axis's own specified minimum only, never one transferred through its preferred aspect ratio from the other axis, which is not a specified minimum (CSS Sizing 4 sections 4.2 and 5.1), so the automatic minimum still applies | none (no register entry existed; Viper issue #3202, LAYOUT-REPLACED-TRANSFERRED-MAX-1) | fork: `tests/viper_patches.rs` `a_transferred_minimum_is_not_a_specified_minimum`; Viper: `viper-layout::replaced a_replaced_items_maximum_height_reaches_its_column_through_its_ratio` | MIT (Viper's own change, from the specification; no browser source read) | candidate; never offered without the owner |
+| `block-intrinsic-percent-height` | a block's content-based width measures its children with its definite content height as their containing block's height, so their percentage heights, minimum heights and maximum heights resolve and reach its width through their ratios (CSS 2.1 section 10.5, CSS Sizing 3 section 5.2.1, CSS Sizing 4 section 4.2); an indefinite height stays unresolved | none (no register entry existed; Viper issue #3202, LAYOUT-REPLACED-TRANSFERRED-MAX-1) | fork: `tests/viper_patches.rs` `a_blocks_measured_width_reads_its_childrens_percentage_heights`; Viper: `viper-layout::replaced a_blocks_shrink_to_fit_width_reads_its_replaced_childs_percentage_heights` | MIT (Viper's own change, from the specification; no browser source read) | candidate; never offered without the owner |
 
 ### `grid-fr-carry`
 
@@ -765,6 +768,73 @@ in a 300px row it then shrinks from 150, to 112.5 (and the other item to
   fails without the patch (112.5 and 187.5; 225 and 75).
 - **Upstream.** Upstream `main` has the same code.
 
+### `grid-size-rerun-unstretched`
+
+`src/compute/grid/mod.rs`, `grid_layout`. `grid-size-rerun-columns` lets a
+grid whose width is measured size its columns again once its rows are
+sized (CSS Grid 2 section 12.1, step 3). Before the rows are sized, upstream
+sets the grid's inner width to the first column pass's sum, and before the
+rerun to the container's content box from that sum. In a measure that width
+is not the container's: it is what the measure is finding. So the columns
+sized again had a definite width to stretch their `auto` tracks into (11.8,
+"Stretch auto Tracks"), the first pass's own. A canvas at `max-height: 50%`,
+100 × 100, alone in an `auto` grid in a flex row: the row is its natural
+100px, its maximum then 50px, its width through its ratio 50px, and the
+column sized again was 50px plus the 50px left of the first pass's 100px,
+100px, where CSS Grid's sizing under a max-content constraint and Chrome 158
+give 50px.
+
+- **The patch.** Under `grid-size-rerun-columns`'s re-run only (a measure
+  with no known width), the columns sized again keep the inner width the
+  measure was given (none). The rows keep their sized height, which the
+  items' percentages read. Every layout with a width is unchanged.
+- **Tests.** `a_measured_grids_columns_sized_again_do_not_stretch` fails
+  without the patch (the grid is 100 wide).
+- **Upstream.** Upstream `main` has the same code; `grid-size-rerun-columns`
+  is the fork's own.
+
+### `grid-transferred-min-not-specified`
+
+`src/compute/grid/types/grid_item.rs`, `GridItem::minimum_contribution`.
+When an item's preferred size behaves as `auto`, its minimum contribution is
+its specified minimum when it has one, else its automatic minimum. Upstream
+read the minimum after `maybe_apply_aspect_ratio`, so a minimum of the other
+axis, transferred through the item's preferred aspect ratio, counted as this
+axis's specified minimum. CSS Sizing 4 sections 4.2 and 5.1 transfer a
+minimum into the other axis as a limit of the automatic size, not as a
+specified minimum, so the automatic minimum still applies. A canvas at
+`min-width: 0; max-height: 50%` in a 26px grid: its `min-width: 0` became a
+minimum height of 0, its row's minimum 0, the row stretched to 26px and the
+canvas was 13 × 13, where the content-based minimum keeps the row at its
+natural 100px and the canvas at 50 × 50 (Chrome 158).
+
+- **The patch.** The specified-minimum fallback reads the axis's own
+  minimum only, plus the box-sizing adjustment as before.
+- **Tests.** `a_transferred_minimum_is_not_a_specified_minimum` fails
+  without the patch (13 × 13).
+- **Upstream.** Upstream `main` has the same code.
+
+### `block-intrinsic-percent-height`
+
+`src/compute/block.rs`, `determine_content_based_container_width`. A
+block's content-based width measures each in-flow child. Upstream gave the
+measure no parent size, so a child's percentage height, minimum height or
+maximum height never resolved there, even when the block's height is
+definite (CSS 2.1 section 10.5, CSS Sizing 3 section 5.2.1), and a replaced
+child's width through its ratio (CSS Sizing 4 section 4.2) used its natural
+size. An image at `max-height: 50%` in an 80px block in a float was laid out
+40 × 40, but the float was its natural 100px wide, where CSS and Chrome 158
+give 40px.
+
+- **The patch.** The measure's parent size is the block's content height
+  when it is definite, the percentage basis the block's layout already
+  uses, and no width. An indefinite height (the cyclic case) stays
+  unresolved, as upstream.
+- **Tests.** `a_blocks_measured_width_reads_its_childrens_percentage_heights`
+  fails without the patch (100 wide); its block without a height passes
+  both ways.
+- **Upstream.** Upstream `main` has the same code.
+
 ## Upstream work evaluated
 
 Upstream work in progress read on 2026-10-17 for these patches (upstream
@@ -846,3 +916,4 @@ Each Viper revision that moves its pin to this branch.
 | TAFFY-FLEX-RATIO-ONLY-BASIS-1 | the last commit of the range that adds this row | `flex-replaced-containing-width` |
 | TAFFY-GRID-PERCENT-HEIGHT-BASIS-1 | the last commit of the range that adds these rows | `grid-size-rerun-columns`, `grid-compressible-inline-only` |
 | LAYOUT-FLEX-REPLACED-BASIS-UNCLAMPED-1 | the last commit of the range that adds this row | `flex-basis-own-cross-limits` |
+| LAYOUT-REPLACED-TRANSFERRED-MAX-1 | the last commit of the range that adds these rows | `grid-size-rerun-unstretched`, `grid-transferred-min-not-specified`, `block-intrinsic-percent-height` |
