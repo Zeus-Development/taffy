@@ -1087,14 +1087,8 @@ fn determine_flex_base_size(
         // https://github.com/w3c/csswg-drafts/issues/10997
         let transferred_min_size = child.min_size.maybe_apply_aspect_ratio(child.aspect_ratio);
         let transferred_max_size = child.max_size.maybe_apply_aspect_ratio(child.aspect_ratio);
-        // VIPER-PATCH(flex-basis-own-cross-limits): the flex base size is measured within the item's own cross-axis
-        // minimum and maximum, never within ones transferred from its main-axis limits through its aspect ratio. The
-        // flex base size ignores the item's main-axis minimum and maximum, which only clamp the hypothetical main
-        // size (CSS Flexbox 1 §9.2 step 3, https://drafts.csswg.org/css-flexbox-1/#algo-main-item), so a 500 × 50
-        // image with `max-width: 150px` has a flex base size of 500, as in Chrome 158. Upstream's transferred maximum
-        // height (15) became the stretched cross size the item was measured with, which gave a base size of 150.
-        let child_min_cross = child.min_size.cross(dir);
-        let child_max_cross = child.max_size.cross(dir);
+        let child_min_cross = transferred_min_size.cross(dir);
+        let child_max_cross = transferred_max_size.cross(dir);
 
         // Clamp available space by min- and max- size
         let cross_axis_available_space: AvailableSpace = match available_space.cross(dir) {
@@ -1121,14 +1115,35 @@ fn determine_flex_base_size(
             // Clamp the definite cross size by the cross min/max sizes so that sizes
             // transferred through an intrinsic aspect ratio (e.g. for replaced elements)
             // are based on the used cross size.
-            // VIPER-PATCH(flex-basis-own-cross-limits): by its own cross-axis limits only, as above.
-            ckd.set_cross(dir, ckd.cross(dir).maybe_clamp(child_min_cross, child_max_cross));
+            // VIPER-PATCH(flex-basis-own-cross-limits): a definite or stretched cross size that the base size is
+            // measured with is clamped by the item's own cross-axis minimum and maximum only, never by ones transferred
+            // from its main-axis limits through its aspect ratio. The flex base size ignores the item's main-axis
+            // minimum and maximum, which only clamp its hypothetical main size (CSS Flexbox 1 §9.2 step 3,
+            // https://drafts.csswg.org/css-flexbox-1/#algo-main-item): a stretched 500 × 50 image with `max-width:
+            // 150px` in a row of indefinite height has a flex base size of 500, as in Chrome 158, where upstream
+            // measured it 15 high (its maximum width through the ratio) and so 150 wide. The transferred limits still
+            // bound the cross-axis available space, where they size an item's content (a column item's text wraps
+            // within its maximum height through the ratio), and they clamp the hypothetical main size.
+            let own_min_cross = child.min_size.cross(dir);
+            let own_max_cross = child.max_size.cross(dir);
+            ckd.set_cross(dir, ckd.cross(dir).maybe_clamp(own_min_cross, own_max_cross));
             if child.align_self == AlignSelf::STRETCH
                 && !child.margin_is_auto.cross_start(constants.dir)
                 && !child.margin_is_auto.cross_end(constants.dir)
                 && ckd.cross(dir).is_none()
             {
-                ckd.set_cross(dir, cross_axis_available_space.into_option());
+                // VIPER-PATCH(flex-basis-own-cross-limits): the stretched size within the item's own limits.
+                let stretched = match available_space.cross(dir) {
+                    AvailableSpace::Definite(val) => Some(
+                        (constants.divided_cross_space(cross_axis_parent_size.unwrap_or(val))
+                            - child.margin.cross_axis_sum(dir))
+                        .max(0.0)
+                        .maybe_clamp(own_min_cross, own_max_cross),
+                    ),
+                    AvailableSpace::MinContent => own_min_cross,
+                    AvailableSpace::MaxContent => own_max_cross,
+                };
+                ckd.set_cross(dir, stretched);
                 // The cross size of a stretched item is definite if the container has a definite
                 // cross size (https://www.w3.org/TR/css-flexbox-1/#definite-sizes)
                 child_cross_size_is_definite =
@@ -1577,6 +1592,14 @@ fn item_known_dimension_definiteness(constants: &AlgoConstants, item: &FlexItem)
     Size { width: true, height: true }.with_main(dir, main_is_definite).with_cross(dir, cross_is_definite)
 }
 
+// VIPER-PATCH(flex-basis-own-cross-limits): the maximum main size that clamps an item's hypothetical main size, its
+// own or one transferred from its cross-axis maximum through its aspect ratio.
+/// The main-axis maximum that clamps `child`'s hypothetical main size
+#[inline]
+fn max_main_size(child: &FlexItem, dir: FlexDirection) -> Option<LayoutFloat> {
+    child.max_size.maybe_apply_aspect_ratio(child.aspect_ratio).main(dir)
+}
+
 /// Determine the container's main size (if not already known)
 fn determine_container_main_size(
     tree: &mut impl LayoutFlexboxContainer,
@@ -1594,7 +1617,14 @@ fn determine_container_main_size(
                 let main_axis_gap = constants.gap.main(constants.dir);
                 let item_main_length = |child: &FlexItem| {
                     let padding_border_sum = (child.padding + child.border).main_axis_sum(constants.dir);
-                    (child.flex_basis.maybe_max(child.min_size.main(constants.dir))
+                    // VIPER-PATCH(flex-basis-own-cross-limits): the flex base size within the item's maximum too, as
+                    // its hypothetical main size is (CSS Flexbox 1 §9.2 step 3): a float's or an inline flex box's
+                    // width holding a 500 × 50 image with `max-width: 150px` beside a 250px item is 400, as in
+                    // Chrome 158. Upstream's base size was already that maximum through the cross size.
+                    (child
+                        .flex_basis
+                        .maybe_min(max_main_size(child, constants.dir))
+                        .maybe_max(child.min_size.main(constants.dir))
                         + child.margin.main_axis_sum(constants.dir))
                     .max(padding_border_sum)
                 };
@@ -1667,7 +1697,11 @@ fn determine_container_main_size(
                             .iter()
                             .map(|child| {
                                 let padding_border_sum = (child.padding + child.border).main_axis_sum(constants.dir);
-                                (child.flex_basis.maybe_max(child.min_size.main(constants.dir))
+                                // VIPER-PATCH(flex-basis-own-cross-limits): within the item's maximum, as above.
+                                (child
+                                    .flex_basis
+                                    .maybe_min(max_main_size(child, constants.dir))
+                                    .maybe_max(child.min_size.main(constants.dir))
                                     + child.margin.main_axis_sum(constants.dir))
                                 .max(padding_border_sum)
                             })

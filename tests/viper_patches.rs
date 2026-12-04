@@ -2591,15 +2591,22 @@ fn a_replaced_grid_items_percentage_height_keeps_its_rows_minimum() {
 /// Lays out a 500 × 50 replaced leaf of style `image` (its natural size, 10:1, its width through the ratio from a
 /// known height) beside a `width × 5` item, in a 300px row. Returns both widths.
 fn beside_a_natural_size_leaf(image: Style, width: f32) -> [LayoutFloat; 2] {
+    let laid = natural_size_leaf_in(row_of(length(300.0), FlexDirection::Row), image, width, Size::MAX_CONTENT);
+    [laid[0], laid[1]]
+}
+
+/// The same leaf beside a `width × 5` item in a row of style `row`, laid out under `available`. Returns the leaf's,
+/// the item's and the row's widths.
+fn natural_size_leaf_in(row: Style, image: Style, width: f32, available: Size<AvailableSpace>) -> [LayoutFloat; 3] {
     let mut taffy: TaffyTree<()> = TaffyTree::new();
     taffy.disable_rounding();
     let image = Style { item_is_replaced: true, aspect_ratio: Some(10.0), ..image };
     let leaf = taffy.new_leaf(image).unwrap();
     let beside = Style { size: Size { width: length(width), height: length(5.0) }, ..Default::default() };
     let beside = taffy.new_leaf(beside).unwrap();
-    let root = taffy.new_with_children(row_of(length(300.0), FlexDirection::Row), &[leaf, beside]).unwrap();
+    let root = taffy.new_with_children(row, &[leaf, beside]).unwrap();
     taffy
-        .compute_layout_with_measure(root, Size::MAX_CONTENT, move |inputs, node, _, style| {
+        .compute_layout_with_measure(root, available, move |inputs, node, _, style| {
             compute_leaf_layout(
                 inputs,
                 style,
@@ -2613,7 +2620,7 @@ fn beside_a_natural_size_leaf(image: Style, width: f32) -> [LayoutFloat; 2] {
             )
         })
         .unwrap();
-    [leaf, beside].map(|node| taffy.layout(node).unwrap().size.width)
+    [leaf, beside, root].map(|node| taffy.layout(node).unwrap().size.width)
 }
 
 /// With `min-width: 0` and a maximum width of 150, the image's flex base size is its natural 500, so it shrinks to
@@ -2631,6 +2638,21 @@ fn a_flex_base_size_ignores_a_main_maximum_through_the_ratio() {
     // A maximum of 300 (`max-width: 100%`) beside a 100px item: 250 and 50, upstream 225 and 75.
     let full = Style { max_size: Size { width: length(300.0), height: auto() }, ..capped };
     assert_eq!(beside_a_natural_size_leaf(full, 100.0), [250.0, 50.0]);
+}
+
+/// A row whose width comes from its items (a float's or an inline flex box's, here under a definite 1000px available
+/// width) sums their flex base sizes within their maximums, as their hypothetical main sizes are: the image with a
+/// maximum width of 150 beside a 250px item makes the row 400 wide, as in Chrome 158, not 750 (its base size of 500).
+#[test]
+fn a_content_sized_rows_width_takes_its_items_maximums() {
+    let capped = Style {
+        min_size: Size { width: length(0.0), height: auto() },
+        max_size: Size { width: length(150.0), height: auto() },
+        ..Default::default()
+    };
+    let available = Size { width: AvailableSpace::Definite(1000.0), height: AvailableSpace::MaxContent };
+    let laid = natural_size_leaf_in(row_of(auto(), FlexDirection::Row), capped, 250.0, available);
+    assert_eq!(laid, [150.0, 250.0, 400.0]);
 }
 
 // The three patches of LAYOUT-REPLACED-TRANSFERRED-MAX-1: a replaced item's limits reach its intrinsic contributions
