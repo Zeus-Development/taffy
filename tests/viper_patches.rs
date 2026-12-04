@@ -2725,19 +2725,49 @@ fn a_transferred_minimum_is_not_a_specified_minimum() {
 // VIPER-PATCH(block-intrinsic-percent-height): a block's children's percentage heights resolve against its definite
 // height while its width is measured.
 
-/// In a block 80px high the canvas's maximum is 40px, so the block's measured width is 40 (Chrome 158: 40 × 80;
-/// upstream: 100, its natural width). A block with no height (the cyclic case) leaves it unresolved while its width is
-/// measured, so the block is the natural 100 wide both ways (the row then lays the block out at its content height,
-/// which the canvas's final layout reads; that is not this patch's).
-#[test]
-fn a_blocks_measured_width_reads_its_childrens_percentage_heights() {
-    let block = |height| Style {
-        align_self: Some(AlignSelf::FLEX_START),
-        size: Size { width: auto(), height },
+/// The canvas of [`half_height_canvas_in`] in a block of height `height` in a left float, in a 300px block: the
+/// float's width is the block's measured width. Returns the canvas's and the block's `(width, height)`.
+fn half_height_canvas_in_a_float(height: Dimension) -> Vec<(LayoutFloat, LayoutFloat)> {
+    let mut taffy: TaffyTree<()> = TaffyTree::new();
+    taffy.disable_rounding();
+    let leaf = Style {
+        item_is_replaced: true,
+        aspect_ratio: Some(1.0),
+        max_size: Size { width: auto(), height: percent(0.5) },
         ..Default::default()
     };
-    assert_eq!(half_height_canvas_in(block(length(80.0)), Style::default()), [(40.0, 40.0), (40.0, 80.0)]);
-    assert_eq!(half_height_canvas_in(block(auto()), Style::default())[1], (100.0, 100.0));
+    let leaf = taffy.new_leaf(leaf).unwrap();
+    let block = Style { display: Display::Block, size: Size { width: auto(), height }, ..Default::default() };
+    let block = taffy.new_with_children(block, &[leaf]).unwrap();
+    let float = Style { display: Display::Block, float: taffy::style::Float::Left, ..Default::default() };
+    let float = taffy.new_with_children(float, &[block]).unwrap();
+    let root =
+        Style { display: Display::Block, size: Size { width: length(300.0), height: auto() }, ..Default::default() };
+    let root = taffy.new_with_children(root, &[float]).unwrap();
+    taffy
+        .compute_layout_with_measure(root, Size::MAX_CONTENT, |inputs, _, _, style| {
+            compute_leaf_layout(
+                inputs,
+                style,
+                |_, _| 0.0,
+                |known, _| {
+                    let cap = inputs.parent_size.height.map_or(100.0, |height| height * 0.5);
+                    let side = known.width.or(known.height).unwrap_or(LayoutFloat::min(100.0, cap));
+                    Size { width: known.width.unwrap_or(side), height: known.height.unwrap_or(side) }
+                },
+            )
+        })
+        .unwrap();
+    [leaf, block].iter().map(|node| taffy.layout(*node).unwrap().size).map(|s| (s.width, s.height)).collect()
+}
+
+/// A float around a block 80px high holding the canvas is 40px wide: the canvas's maximum is 40px (Chrome 158: 40 ×
+/// 80; upstream: 100, its natural width, with the canvas 40 × 40 inside). A block with no height (the cyclic case)
+/// leaves it unresolved, so the float is the natural 100 wide and the canvas 100 × 100, both ways.
+#[test]
+fn a_blocks_measured_width_reads_its_childrens_percentage_heights() {
+    assert_eq!(half_height_canvas_in_a_float(length(80.0)), [(40.0, 40.0), (40.0, 80.0)]);
+    assert_eq!(half_height_canvas_in_a_float(auto()), [(100.0, 100.0), (100.0, 100.0)]);
 }
 
 // VIPER-PATCH(flex-definite-cross-own-limits): a definite cross size is clamped by the item's own cross-axis limits,
