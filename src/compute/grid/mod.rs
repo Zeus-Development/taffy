@@ -752,8 +752,9 @@ fn grid_layout<Tree: LayoutGridContainer>(
     // VIPER-PATCH(grid-size-rerun-unstretched): a measured grid's width is what step 3 finds, not the first column
     // pass's sum, so the columns sized again have no definite width to stretch their `auto` tracks into (11.8): a
     // canvas at `max-height: 50%` whose row is its natural 100px gives a 50px column, which the first pass's 100px
-    // would stretch back to 100px. Its rows keep their definite height, which the items' percentages read.
-    if size_reruns_columns {
+    // would stretch back to 100px. Its rows keep their definite height, which the items' percentages read. A grid
+    // with a percentage column keeps upstream's width, which those columns resolve against when sized again.
+    if size_reruns_columns && !columns.iter().any(GridTrack::uses_percentage) {
         inner_node_size.width = given_inner_width;
     }
 

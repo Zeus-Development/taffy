@@ -787,7 +787,9 @@ give 50px.
 - **The patch.** Under `grid-size-rerun-columns`'s re-run only (a measure
   with no known width), the columns sized again keep the inner width the
   measure was given (none). The rows keep their sized height, which the
-  items' percentages read. Every layout with a width is unchanged.
+  items' percentages read. Every layout with a width is unchanged, and so
+  is a grid with a percentage column, which upstream resolves against that
+  width when the columns are sized again.
 - **Tests.** `a_measured_grids_columns_sized_again_do_not_stretch` fails
   without the patch (the grid is 100 wide).
 - **Upstream.** Upstream `main` has the same code; `grid-size-rerun-columns`
@@ -830,6 +832,12 @@ give 40px.
   when it is definite, the percentage basis the block's layout already
   uses, and no width. An indefinite height (the cyclic case) stays
   unresolved, as upstream.
+- **The cache.** A measure's cache key holds the parent's width, not its
+  height. The child's final layout reads the same height as this measure
+  (the block's own percentage basis), so the two agree; a block whose
+  definite height changes between measures of one pass would read an entry
+  of the other height, as upstream already does for its children's
+  percentage heights.
 - **Tests.** `a_blocks_measured_width_reads_its_childrens_percentage_heights`
   fails without the patch (100 wide); its block without a height passes
   both ways.
