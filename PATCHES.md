@@ -82,6 +82,7 @@ Branch: viper/taffy-0.15.0
 | `grid-transferred-min-not-specified` | a grid item's minimum contribution takes the axis's own specified minimum only, never one transferred through its preferred aspect ratio from the other axis, which is not a specified minimum (CSS Sizing 4 sections 4.2 and 5.1), so the automatic minimum still applies | none (no register entry existed; Viper issue #3202, LAYOUT-REPLACED-TRANSFERRED-MAX-1) | fork: `tests/viper_patches.rs` `a_transferred_minimum_is_not_a_specified_minimum`; Viper: `viper-layout::replaced a_replaced_grid_items_min_width_keeps_its_rows_minimum` | MIT (Viper's own change, from the specification; no browser source read) | candidate; never offered without the owner |
 | `block-intrinsic-percent-height` | a block's content-based width measures its children with its definite content height as their containing block's height, so their percentage heights, minimum heights and maximum heights resolve and reach its width through their ratios (CSS 2.1 section 10.5, CSS Sizing 3 section 5.2.1, CSS Sizing 4 section 4.2); an indefinite height stays unresolved | none (no register entry existed; Viper issue #3202, LAYOUT-REPLACED-TRANSFERRED-MAX-1) | fork: `tests/viper_patches.rs` `a_blocks_measured_width_reads_its_childrens_percentage_heights`; Viper: `viper-layout::replaced a_blocks_shrink_to_fit_width_reads_its_replaced_childs_percentage_heights` | MIT (Viper's own change, from the specification; no browser source read) | candidate; never offered without the owner |
 | `flex-definite-cross-own-limits` | a flex item's hypothetical cross size, when its own style sets it, is clamped by its own cross-axis minimum and maximum only; limits transferred through its aspect ratio from the main axis clamp an automatic cross size only (CSS Sizing 4 section 4.2) | none (no register entry existed; Viper issue #3202, LAYOUT-REPLACED-TRANSFERRED-MAX-1) | fork: `tests/viper_patches.rs` `a_definite_cross_size_ignores_a_transferred_maximum`; Viper: `viper-layout::replaced a_flex_items_definite_height_ignores_its_maximum_width_through_the_ratio` | MIT (Viper's own change, from the specification; no browser source read) | candidate; never offered without the owner |
+| `float-relative-offset` | a relatively positioned float is moved by its offset once the float context has placed its margin box: its output location and its scrollable-overflow contribution take the offset, while the float context, the floats, line boxes and clearance after it keep its unmoved box (CSS 2 §9.4.3); the offset is resolved by the one function an in-flow box's is (`top` over `bottom`; `left` over `right` left to right, `right` over `left` right to left; percentages against the containing block, a vertical one with no definite height `auto`) | none (no register entry existed; Viper issue #6152, LAYOUT-FLOAT-RELATIVE-OFFSET-1) | fork: `tests/viper_patches.rs` `float_relative_offset::a_relative_float_moves_and_what_follows_stays`, `left_wins_in_ltr_right_in_rtl_and_top_over_bottom`, `percentages_resolve_against_the_containing_block`, `the_scrollable_overflow_follows_the_moved_float`; Viper: `viper-layout::float_relative_offset a_relatively_positioned_float_moves_by_its_offsets` | MIT (Viper's own change, from the specification; no browser source read) | candidate; never offered without the owner |
 
 ### `grid-fr-carry`
 
@@ -879,6 +880,39 @@ took its maximum width through its ratio, 15, as a maximum height, and was
   ways.
 - **Upstream.** Upstream `main` has the same code.
 
+### `float-relative-offset`
+
+`src/compute/block.rs`, `perform_final_layout_on_in_flow_children` and the
+new `relative_offset`. CSS 2 §9.4.3 moves a relatively positioned box by its
+offset after it is laid out, floats included, without moving any other box:
+the floats and line boxes after it are placed as if it had not moved. Taffy
+resolved the offset of an in-flow box only; its float branch built the
+float's location from the float context and its margins, so a float with
+`position: relative; top: -550px` stayed where it was placed, where Chrome
+158 moves it, and a scroller's scrollable overflow never reached it (the
+upstream WPT test `css/css-overflow/float-with-relpos-and-transform.html`
+measures a 100 × 625 scrollable area in Chrome, 100 × 100 in Viper before
+the patch).
+
+- **The patch.** `relative_offset` holds the in-flow branch's resolution,
+  moved, unchanged: zero unless the item is relatively positioned; `top`,
+  or minus `bottom`; `left`, or minus `right`, in a left-to-right
+  container, minus `right`, or `left`, in a right-to-left one; percentages
+  against the containing block's content size, a vertical percentage with
+  no definite height counting as `auto`. The in-flow branch calls it where
+  it resolved the offset itself. The float branch calls it after the float
+  context has placed the float's margin box, and adds it to the float's
+  output location, before its scrollable-overflow contribution is taken;
+  the float context keeps the unmoved margin box.
+- **Tests.** `float_relative_offset::a_relative_float_moves_and_what_follows_stays`
+  (the float at (10, 20), a second float at x 50, a flow root at x 100 and
+  a cleared block at y 50, and the scroller's overflow reaching 70),
+  `left_wins_in_ltr_right_in_rtl_and_top_over_bottom`,
+  `percentages_resolve_against_the_containing_block` and
+  `the_scrollable_overflow_follows_the_moved_float` each fail without the
+  patch, where the float stays at its placed position.
+- **Upstream.** Upstream `main` has the same float branch.
+
 ## Upstream work evaluated
 
 Upstream work in progress read on 2026-10-17 for these patches (upstream
@@ -961,3 +995,4 @@ Each Viper revision that moves its pin to this branch.
 | TAFFY-GRID-PERCENT-HEIGHT-BASIS-1 | the last commit of the range that adds these rows | `grid-size-rerun-columns`, `grid-compressible-inline-only` |
 | LAYOUT-FLEX-REPLACED-BASIS-UNCLAMPED-1 | the last commit of the range that adds this row | `flex-basis-own-cross-limits` |
 | LAYOUT-REPLACED-TRANSFERRED-MAX-1 | the last commit of the range that adds these rows | `grid-size-rerun-unstretched`, `grid-transferred-min-not-specified`, `block-intrinsic-percent-height`, `flex-definite-cross-own-limits` |
+| LAYOUT-FLOAT-RELATIVE-OFFSET-1 | the last commit of the range that adds this row | `float-relative-offset` |

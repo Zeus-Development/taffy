@@ -2811,3 +2811,107 @@ fn a_definite_cross_size_ignores_a_transferred_maximum() {
     assert_eq!(sized(length(50.0)), (150.0, 50.0));
     assert_eq!(sized(auto()), (150.0, 15.0));
 }
+
+// VIPER-PATCH(float-relative-offset): a relatively positioned float is moved by its offset once it is placed (CSS 2
+// §9.4.3), as Chrome 158 does; the floats, content and clearance after it see it unmoved. Upstream ignored the offset.
+mod float_relative_offset {
+    use taffy::prelude::*;
+    use taffy::style::{Clear, Direction, Float};
+    use taffy::{LayoutFloat, Overflow, Point};
+
+    type Boxed = (LayoutFloat, LayoutFloat, LayoutFloat, LayoutFloat);
+
+    /// A 50 × 50 float to `side`, relatively positioned with `inset`.
+    fn float(side: Float, inset: Rect<LengthPercentageAuto>) -> Style {
+        Style {
+            display: Display::Block,
+            float: side,
+            position: Position::Relative,
+            inset,
+            size: Size { width: length(50.0), height: length(50.0) },
+            ..Default::default()
+        }
+    }
+
+    /// `left`, `right` and `top`, with `bottom: auto`.
+    fn inset(
+        left: LengthPercentageAuto,
+        right: LengthPercentageAuto,
+        top: LengthPercentageAuto,
+    ) -> Rect<LengthPercentageAuto> {
+        Rect { left, right, top, bottom: auto() }
+    }
+
+    /// A 300px block (`direction`, `height`) holding the float `first`, a plain 50 × 50 left float, a flow root 10px
+    /// tall and a cleared block 10px tall. Returns the four border boxes (x, y, w, h) and the block's scrollable
+    /// overflow bottom.
+    fn laid_out(first: Style, direction: Direction, height: Dimension) -> ([Boxed; 4], LayoutFloat) {
+        let mut taffy: TaffyTree<()> = TaffyTree::new();
+        taffy.disable_rounding();
+        let unset = inset(auto(), auto(), auto());
+        let plain = Style { position: Position::Static, ..float(Float::Left, unset) };
+        let ten = Size { width: auto(), height: length(10.0) };
+        let root_box = Style { display: Display::FlowRoot, size: ten, ..Default::default() };
+        let cleared = Style { display: Display::Block, clear: Clear::Both, size: ten, ..Default::default() };
+        let nodes = [first, plain, root_box, cleared].map(|style| taffy.new_leaf(style).unwrap());
+        let root = Style {
+            display: Display::Block,
+            direction,
+            overflow: Point { x: Overflow::Scroll, y: Overflow::Scroll },
+            scrollbar_width: 0.0,
+            size: Size { width: length(300.0), height },
+            ..Default::default()
+        };
+        let root = taffy.new_with_children(root, &nodes).unwrap();
+        taffy.compute_layout(root, Size::MAX_CONTENT).unwrap();
+        let rect = |node: NodeId| {
+            let layout = taffy.layout(node).unwrap();
+            (layout.location.x, layout.location.y, layout.size.width, layout.size.height)
+        };
+        (nodes.map(rect), taffy.layout(root).unwrap().scrollable_overflow_rect.bottom)
+    }
+
+    /// `top: 20px; left: 10px` moves the float to (10, 20). The second float still starts at x 50, the flow root
+    /// beside both at x 100, and the cleared block at y 50: none moves. Upstream left the float at (0, 0).
+    #[test]
+    fn a_relative_float_moves_and_what_follows_stays() {
+        let first = float(Float::Left, inset(length(10.0), auto(), length(20.0)));
+        let (boxes, bottom) = laid_out(first, Direction::Ltr, auto());
+        let moved = (10.0, 20.0, 50.0, 50.0);
+        assert_eq!(boxes, [moved, (50.0, 0.0, 50.0, 50.0), (100.0, 0.0, 200.0, 10.0), (0.0, 50.0, 300.0, 10.0)]);
+        assert_eq!(bottom, 70.0);
+    }
+
+    /// With `left` and `right` both set, `left` wins in a left-to-right block and `right` in a right-to-left one; with
+    /// `top` and `bottom` both set, `top` wins; `bottom` alone moves the float up.
+    #[test]
+    fn left_wins_in_ltr_right_in_rtl_and_top_over_bottom() {
+        let both = Rect { left: length(10.0), right: length(40.0), top: length(5.0), bottom: length(7.0) };
+        let ([ltr, ..], _) = laid_out(float(Float::Left, both), Direction::Ltr, auto());
+        assert_eq!((ltr.0, ltr.1), (10.0, 5.0));
+        let ([rtl, ..], _) = laid_out(float(Float::Right, both), Direction::Rtl, auto());
+        assert_eq!((rtl.0, rtl.1), (210.0, 5.0));
+        let bottom = Rect { left: auto(), right: auto(), top: auto(), bottom: length(30.0) };
+        let ([up, ..], _) = laid_out(float(Float::Left, bottom), Direction::Ltr, auto());
+        assert_eq!((up.0, up.1), (0.0, -30.0));
+    }
+
+    /// Percentages resolve against the containing block: `top: 50%` of a 400px block is 200 and `left: 10%` of its
+    /// 300px width is 30; with an auto height the vertical percentage counts as `auto`, as an in-flow box's does.
+    #[test]
+    fn percentages_resolve_against_the_containing_block() {
+        let first = || float(Float::Left, inset(percent(0.1), auto(), percent(0.5)));
+        let ([definite, ..], _) = laid_out(first(), Direction::Ltr, length(400.0));
+        assert_eq!((definite.0, definite.1), (30.0, 200.0));
+        let ([indefinite, ..], _) = laid_out(first(), Direction::Ltr, auto());
+        assert_eq!((indefinite.0, indefinite.1), (30.0, 0.0));
+    }
+
+    /// The scroller's scrollable overflow follows the moved float: `top: 400px` in a 100px scroller reaches 450.
+    #[test]
+    fn the_scrollable_overflow_follows_the_moved_float() {
+        let first = float(Float::Left, inset(auto(), auto(), length(400.0)));
+        let (_, bottom) = laid_out(first, Direction::Ltr, length(100.0));
+        assert_eq!(bottom, 450.0);
+    }
+}

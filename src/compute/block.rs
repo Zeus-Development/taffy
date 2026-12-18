@@ -1115,6 +1115,33 @@ fn resolve_stretch_height(
     Some(height)
 }
 
+// VIPER-PATCH(float-relative-offset): the offset of a relatively positioned in-flow or floated item, in one place.
+/// The relative offset of `item` (CSS 2 §9.4.3, CSS Positioned Layout 3 §3.1): zero unless it is relatively
+/// positioned; else `top`, or minus `bottom` when `top` is `auto`, and in a left-to-right container `left`, or minus
+/// `right` when `left` is `auto` (in a right-to-left one minus `right`, or `left` when `right` is `auto`).
+/// Percentages resolve against the containing block's content size `basis`; a vertical one with no definite height
+/// counts as `auto`.
+fn relative_offset(
+    tree: &impl LayoutBlockContainer,
+    item: &BlockItem,
+    basis: Size<Option<LayoutFloat>>,
+    direction: Direction,
+) -> Point<LayoutFloat> {
+    if item.position != Position::Relative {
+        return Point::ZERO;
+    }
+    let inset: Rect<Option<LayoutFloat>> =
+        item.inset.zip_size(basis, |p, s| p.maybe_resolve(s, |val, basis| tree.calc(val, basis)));
+    Point {
+        x: if direction.is_rtl() {
+            inset.right.map(|x| -x).or(inset.left).unwrap_or(0.0)
+        } else {
+            inset.left.or(inset.right.map(|x| -x)).unwrap_or(0.0)
+        },
+        y: inset.top.or(inset.bottom.map(|x| -x)).unwrap_or(0.0),
+    }
+}
+
 /// Compute the content-based width in the case that the width of the container is not known
 #[inline]
 fn determine_content_based_container_width(
@@ -1346,6 +1373,15 @@ fn perform_final_layout_on_in_flow_children(
                 // for the output Layout
                 location.y += item_non_auto_margin.top;
                 location.x += item_non_auto_margin.left;
+
+                // VIPER-PATCH(float-relative-offset): a relatively positioned float is moved by its offset once it
+                // is placed (CSS 2 §9.4.3, https://www.w3.org/TR/CSS22/visuren.html#relative-positioning), as
+                // Chrome does: the float context above keeps its unshifted margin box, so other floats, line boxes
+                // and clearance see it where it would be without the offset, while its output location, and below
+                // its scrollable-overflow contribution, take the offset. Upstream never applied it to a float.
+                let offset = relative_offset(&*tree, item, parent_size, direction);
+                location.x += offset.x;
+                location.y += offset.y;
 
                 // println!("BLOCK FLOATED BOX ({:?}) {:?}", item.node_id, float_direction);
                 // println!("w:{} h:{} x:{}, y:{}", margin_box.width, margin_box.height, location.x, location.y);
@@ -1622,23 +1658,8 @@ fn perform_final_layout_on_in_flow_children(
             };
 
             // Resolve item inset
-            let inset_percentage_basis =
-                Size { width: Some(container_inner_width), height: container_percentage_resolution_height };
-            let inset = item
-                .inset
-                .zip_size(inset_percentage_basis, |p, s| p.maybe_resolve(s, |val, basis| tree.calc(val, basis)));
-            let inset_offset = if item.position == Position::Relative {
-                Point {
-                    x: if direction.is_rtl() {
-                        inset.right.map(|x| -x).or(inset.left).unwrap_or(0.0)
-                    } else {
-                        inset.left.or(inset.right.map(|x| -x)).unwrap_or(0.0)
-                    },
-                    y: inset.top.or(inset.bottom.map(|x| -x)).unwrap_or(0.0),
-                }
-            } else {
-                Point::ZERO
-            };
+            // VIPER-PATCH(float-relative-offset): through the resolution a float's offset shares.
+            let inset_offset = relative_offset(&*tree, item, parent_size, direction);
 
             // Set y_margin_offset (same bfc child)
             if item.is_in_same_bfc
