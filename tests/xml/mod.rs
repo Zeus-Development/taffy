@@ -8433,6 +8433,8 @@ mod flex {
         crate::run_xml_test("flex", "align_baseline_wrap_reverse__content_box_rtl");
     }
 
+    // VIPER-PATCH(stretch-fallback-unsafe): upstream's tests, from 1009534e10a9 (#1363), through the next four
+    // groups of four (the stretch fallback's overflow cases).
     #[test]
     fn align_baseline_wrap_reverse_overflow_margin_bottom__border_box_ltr() {
         crate::run_xml_test("flex", "align_baseline_wrap_reverse_overflow_margin_bottom__border_box_ltr");

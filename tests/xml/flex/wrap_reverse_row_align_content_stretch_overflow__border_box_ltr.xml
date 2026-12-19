@@ -1,3 +1,4 @@
+<!-- VIPER-PATCH(stretch-fallback-unsafe): upstream's test, from 1009534e10a9 (#1363). -->
 <test name="wrap_reverse_row_align_content_stretch_overflow__border_box_ltr" use-rounding="true">
   <viewport width="max-content" height="max-content"/>
   <input>
