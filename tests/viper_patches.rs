@@ -2915,3 +2915,46 @@ mod float_relative_offset {
         assert_eq!(bottom, 450.0);
     }
 }
+
+// VIPER-PATCH(stretch-fallback-unsafe): `stretch` (and `normal`, which behaves as it) falls back to plain
+// `flex-start` when the lines overflow, while `space-between` keeps its safe fallback.
+mod stretch_fallback_unsafe {
+    use super::*;
+
+    /// A 100px square wrap-reverse container in `direction` holding a 150px square and a 30px square, each on its
+    /// own line (180px of lines, 80px too many), with `align_content`; the two items' `(x, y)`.
+    fn wrap_reverse_lines(direction: FlexDirection, align_content: AlignContent) -> [(LayoutFloat, LayoutFloat); 2] {
+        let square = |side: f32| Style {
+            flex_grow: 0.0,
+            flex_shrink: 0.0,
+            size: Size { width: length(side), height: length(side) },
+            ..Default::default()
+        };
+        let container = Style {
+            flex_direction: direction,
+            flex_wrap: FlexWrap::WrapReverse,
+            align_content,
+            size: Size { width: length(100.0), height: length(100.0) },
+            ..Default::default()
+        };
+        let boxes = flex_boxes(container, &[square(150.0), square(30.0)]);
+        [(boxes[0].0, boxes[0].1), (boxes[1].0, boxes[1].1)]
+    }
+
+    /// The lines pack from the cross end and overflow toward the cross start, as Chrome 158's do (a row's
+    /// scrollTop reaches -80): the 150px line's far edge meets the container's at 100.
+    #[test]
+    fn overflowing_wrap_reverse_lines_overflow_toward_the_cross_start() {
+        for align in [AlignContent::NORMAL, AlignContent::STRETCH] {
+            assert_eq!(wrap_reverse_lines(FlexDirection::Row, align), [(0.0, -50.0), (0.0, -80.0)]);
+            assert_eq!(wrap_reverse_lines(FlexDirection::Column, align), [(-50.0, 0.0), (-80.0, 0.0)]);
+        }
+    }
+
+    /// `space-between`'s fallback stays safe: the overflowing lines start at the container's start edge.
+    #[test]
+    fn space_between_keeps_its_safe_fallback() {
+        let lines = wrap_reverse_lines(FlexDirection::Row, AlignContent::SPACE_BETWEEN);
+        assert_eq!(lines, [(0.0, 30.0), (0.0, 0.0)]);
+    }
+}

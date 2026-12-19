@@ -83,6 +83,7 @@ Branch: viper/taffy-0.15.0
 | `block-intrinsic-percent-height` | a block's content-based width measures its children with its definite content height as their containing block's height, so their percentage heights, minimum heights and maximum heights resolve and reach its width through their ratios (CSS 2.1 section 10.5, CSS Sizing 3 section 5.2.1, CSS Sizing 4 section 4.2); an indefinite height stays unresolved | none (no register entry existed; Viper issue #3202, LAYOUT-REPLACED-TRANSFERRED-MAX-1) | fork: `tests/viper_patches.rs` `a_blocks_measured_width_reads_its_childrens_percentage_heights`; Viper: `viper-layout::replaced a_blocks_shrink_to_fit_width_reads_its_replaced_childs_percentage_heights` | MIT (Viper's own change, from the specification; no browser source read) | candidate; never offered without the owner |
 | `flex-definite-cross-own-limits` | a flex item's hypothetical cross size, when its own style sets it, is clamped by its own cross-axis minimum and maximum only; limits transferred through its aspect ratio from the main axis clamp an automatic cross size only (CSS Sizing 4 section 4.2) | none (no register entry existed; Viper issue #3202, LAYOUT-REPLACED-TRANSFERRED-MAX-1) | fork: `tests/viper_patches.rs` `a_definite_cross_size_ignores_a_transferred_maximum`; Viper: `viper-layout::replaced a_flex_items_definite_height_ignores_its_maximum_width_through_the_ratio` | MIT (Viper's own change, from the specification; no browser source read) | candidate; never offered without the owner |
 | `float-relative-offset` | a relatively positioned float is moved by its offset once the float context has placed its margin box: its output location and its scrollable-overflow contribution take the offset, while the float context, the floats, line boxes and clearance after it keep its unmoved box (CSS 2 §9.4.3); the offset is resolved by the one function an in-flow box's is (`top` over `bottom`; `left` over `right` left to right, `right` over `left` right to left; percentages against the containing block, a vertical one with no definite height `auto`) | none (no register entry existed; Viper issue #6152, LAYOUT-FLOAT-RELATIVE-OFFSET-1) | fork: `tests/viper_patches.rs` `float_relative_offset::a_relative_float_moves_and_what_follows_stays`, `left_wins_in_ltr_right_in_rtl_and_top_over_bottom`, `percentages_resolve_against_the_containing_block`, `the_scrollable_overflow_follows_the_moved_float`; Viper: `viper-layout::float_relative_offset a_relatively_positioned_float_moves_by_its_offsets` | MIT (Viper's own change, from the specification; no browser source read) | candidate; never offered without the owner |
+| `stretch-fallback-unsafe` | `align-content: stretch` (and `normal`, which a flex container resolves to it) and a flex container's `justify-content: stretch` fall back to plain `flex-start` when there is one subject or the subjects overflow, so overflowing `wrap-reverse` lines pack from the cross end and overflow toward the cross start, and overflowing `row-reverse` / `column-reverse` items toward the main start; `space-between` keeps its safe `flex-start` and `space-around` / `space-evenly` their safe `center` (CSS Flexbox 1 §8.4, CSS Box Alignment 3 §4.3) | none (no register entry existed; Viper issue #6286, TAFFY-ALIGN-CONTENT-STRETCH-FALLBACK-1) | fork: `tests/viper_patches.rs` `stretch_fallback_unsafe::overflowing_wrap_reverse_lines_overflow_toward_the_cross_start`, `space_between_keeps_its_safe_fallback`, and upstream's xml tests `wrap_reverse_row_align_content_stretch_overflow`, `justify_content_row_reverse_stretch_overflow`, `align_baseline_wrap_reverse_overflow_margin_bottom` and `align_baseline_wrap_reverse_overflow_margin_top` (each in four box-sizing and direction variants); Viper: `viper-layout::align_content_stretch_fallback an_overflowing_stretch_falls_back_to_unsafe_flex_start` | MIT (upstream's change, taken from DioxusLabs/taffy `1009534e10a99b71d1ce3e5ce57e95684c0edb2a`, #1363) | upstream: fixed on `main` by `1009534e10a9` (#1363, 2026-10-25), in no release yet; the patch is dropped at the rebase onto a release that has it |
 
 ### `grid-fr-carry`
 
@@ -913,6 +914,40 @@ the patch).
   patch, where the float stays at its placed position.
 - **Upstream.** Upstream `main` has the same float branch.
 
+### `stretch-fallback-unsafe`
+
+`src/compute/common/alignment.rs`, `apply_alignment_fallback`, taken from
+upstream `1009534e10a99b71d1ce3e5ce57e95684c0edb2a` (DioxusLabs/taffy #1363,
+"Flexbox: fall back from stretch to flex-start, not start, when lines
+overflow"), which 0.15.0 predates. CSS Flexbox 1 §8.4 says an overflowing
+`align-content: stretch` "falls back to flex-start", where `space-between`
+falls back to *safe* `flex-start` and `space-around` / `space-evenly` to
+*safe* `center`. Taffy gave `stretch` the safe fallback too, and a safe
+alignment that overflows becomes `start`. For `flex-wrap: wrap-reverse`,
+`flex-start` is the cross end, so Chrome 158 packs overflowing lines from
+the bottom of a row container and lets them overflow upward (a padded
+100px scroller's `scrollTop` runs from −80 to 0), where Taffy put them at
+the top and let them overflow downward (Viper issue #6148's step 0).
+
+- **The patch.** `stretch` falls back to `flex-start` with its own safety
+  (none can be written, so unsafe); `space-between` keeps `(flex-start,
+  safe)` and `space-around` / `space-evenly` `(center, safe)`, as the
+  specification's table gives them. Only flex layout can tell the two
+  apart: a grid's or a block container's `flex-start` is `start`, also in a
+  right-to-left grid, which reverses both alike. In flex layout it also
+  moves an explicit `justify-content: stretch` (which behaves as
+  `flex-start`) under `row-reverse` / `column-reverse` with overflowing
+  items to the main end, as `normal` already was.
+- **Tests.** Upstream's four Chrome fixtures and their sixteen xml tests
+  (`tests/xml/mod.rs`), and
+  `stretch_fallback_unsafe::overflowing_wrap_reverse_lines_overflow_toward_the_cross_start`
+  (a row's lines at y −50 and −80, a column's at x −50 and −80, for
+  `normal` and `stretch`), which fails without the patch, and
+  `space_between_keeps_its_safe_fallback`, which passes with and without
+  it. Upstream's `CHANGELOG.md` entry is not taken.
+- **Upstream.** Fixed on `main` by the commit above; the patch is dropped
+  at the rebase onto a release that has it.
+
 ## Upstream work evaluated
 
 Upstream work in progress read on 2026-10-17 for these patches (upstream
@@ -996,3 +1031,4 @@ Each Viper revision that moves its pin to this branch.
 | LAYOUT-FLEX-REPLACED-BASIS-UNCLAMPED-1 | the last commit of the range that adds this row | `flex-basis-own-cross-limits` |
 | LAYOUT-REPLACED-TRANSFERRED-MAX-1 | the last commit of the range that adds these rows | `grid-size-rerun-unstretched`, `grid-transferred-min-not-specified`, `block-intrinsic-percent-height`, `flex-definite-cross-own-limits` |
 | LAYOUT-FLOAT-RELATIVE-OFFSET-1 | the last commit of the range that adds this row | `float-relative-offset` |
+| TAFFY-ALIGN-CONTENT-STRETCH-FALLBACK-1 | the last commit of the range that adds this row | `stretch-fallback-unsafe` |
