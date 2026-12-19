@@ -770,6 +770,11 @@ fn compute_constants(
     };
     let justify_content = match style.justify_content() {
         JustifyContent { keyword: AlignContentKeyword::Normal, .. } => JustifyContent::FLEX_START,
+        // VIPER-PATCH(justify-stretch-flex-start): an explicit `stretch` behaves as `flex-start` too (CSS Box
+        // Alignment 3 §5.1), so a reversed container packs its items at the main end, as Chrome does.
+        JustifyContent { keyword: AlignContentKeyword::Stretch, safety } => {
+            JustifyContent { keyword: AlignContentKeyword::FlexStart, safety }
+        }
         justify_content => justify_content,
     };
     let layout_direction = style.direction();

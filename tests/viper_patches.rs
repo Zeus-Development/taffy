@@ -2958,3 +2958,37 @@ mod stretch_fallback_unsafe {
         assert_eq!(lines, [(0.0, 30.0), (0.0, 0.0)]);
     }
 }
+
+// VIPER-PATCH(justify-stretch-flex-start): an explicit `justify-content: stretch` behaves as `flex-start`, also in a
+// reversed container.
+mod justify_stretch_flex_start {
+    use super::*;
+
+    /// Two 30px items in a 100px `direction` container with `justify_content`; the two items' main positions.
+    fn items(direction: FlexDirection, justify_content: JustifyContent) -> [LayoutFloat; 2] {
+        let item = Style { flex_shrink: 0.0, size: Size { width: length(30.0), height: length(30.0) }, ..Default::default() };
+        let container = Style {
+            flex_direction: direction,
+            justify_content,
+            size: Size { width: length(100.0), height: length(100.0) },
+            ..Default::default()
+        };
+        let boxes = flex_boxes(container, &[item.clone(), item]);
+        if matches!(direction, FlexDirection::Row | FlexDirection::RowReverse) {
+            [boxes[0].0, boxes[1].0]
+        } else {
+            [boxes[0].1, boxes[1].1]
+        }
+    }
+
+    /// A reversed row or column packs `stretch` items at its main end, as `flex-start` does (Chrome 158: 70 and 40);
+    /// a forward one at its start.
+    #[test]
+    fn a_stretch_justified_reversed_container_packs_at_its_main_end() {
+        for direction in [FlexDirection::RowReverse, FlexDirection::ColumnReverse] {
+            assert_eq!(items(direction, JustifyContent::STRETCH), [70.0, 40.0]);
+            assert_eq!(items(direction, JustifyContent::STRETCH), items(direction, JustifyContent::FLEX_START));
+        }
+        assert_eq!(items(FlexDirection::Row, JustifyContent::STRETCH), [0.0, 30.0]);
+    }
+}
