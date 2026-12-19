@@ -2966,7 +2966,8 @@ mod justify_stretch_flex_start {
 
     /// Two 30px items in a 100px `direction` container with `justify_content`; the two items' main positions.
     fn items(direction: FlexDirection, justify_content: JustifyContent) -> [LayoutFloat; 2] {
-        let item = Style { flex_shrink: 0.0, size: Size { width: length(30.0), height: length(30.0) }, ..Default::default() };
+        let item =
+            Style { flex_shrink: 0.0, size: Size { width: length(30.0), height: length(30.0) }, ..Default::default() };
         let container = Style {
             flex_direction: direction,
             justify_content,
