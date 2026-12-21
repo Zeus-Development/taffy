@@ -2246,20 +2246,19 @@ mod aspect_ratio {
         sizes(&mut taffy, root, &[leaf])[0]
     }
 
-    // VIPER-PATCH(aspect-ratio-limits): an absolutely positioned box, a flex item and a grid item keep their own
-    // limits when both their sizes are definite.
+    // VIPER-PATCH(aspect-ratio-limits): an absolutely positioned box and a flex item keep their own limits when both
+    // their sizes are definite (a grid item's are checked in Viper, where its measured leaf is an image).
 
     /// `width: 100%; height: 100%; max-width: 100%` at `aspect-ratio: 2` in a 140 × 240 box is 140 × 240 positioned
-    /// and as a grid item (upstream 140 × 70, the maximum width through the ratio capping the height), and
+    /// (upstream 140 × 70, the maximum width through the ratio capping the height), and
     /// `width: 70px; height: 50px; min-height: 120px` is 70 × 120 positioned and as a flex item (upstream 240 × 120),
     /// as Chrome 158 lays out such images. With `height: auto` the maximum width still gives the height through the
     /// ratio (140 × 70), and a positioned box whose width comes from its insets is still narrowed by its maximum
     /// height (`max-height: 50px` gives 100 × 50, as WPT's `css-sizing/aspect-ratio/abspos-021` expects).
     #[test]
-    fn a_box_of_definite_size_keeps_its_own_limits_positioned_and_as_a_flex_or_grid_item() {
+    fn a_box_of_definite_size_keeps_its_own_limits_positioned_and_as_a_flex_item() {
         let positioned = Style { position: Position::Relative, ..Default::default() };
         let flex = Style { display: Display::Flex, ..Default::default() };
-        let grid = Style { display: Display::Grid, ..Default::default() };
         let full = Style {
             size: Size { width: percent(1.0), height: percent(1.0) },
             max_size: Size { width: percent(1.0), height: auto() },
@@ -2273,7 +2272,6 @@ mod aspect_ratio {
         let absolute = |style: &Style| Style { position: Position::Absolute, ..style.clone() };
         assert_eq!(in_container(positioned.clone(), absolute(&full)), (140.0, 240.0));
         assert_eq!(in_container(positioned.clone(), absolute(&floored)), (70.0, 120.0));
-        assert_eq!(in_container(grid, full.clone()), (140.0, 240.0));
         assert_eq!(in_container(flex, floored), (70.0, 120.0));
         let auto_height = Style { size: Size { width: percent(1.0), height: auto() }, ..full };
         assert_eq!(in_container(positioned.clone(), absolute(&auto_height)), (140.0, 70.0));
