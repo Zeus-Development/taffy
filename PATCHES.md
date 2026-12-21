@@ -71,7 +71,7 @@ Branch: viper/taffy-0.15.0
 | `shrink-to-fit-percentages` | a float with `width: auto`, whose width comes from its content, resolves its children's percentage sizes and padding against that width once it is known, not as `auto` (CSS Sizing 3 §5.2.1) | none (no register entry existed; Viper issue #981, L1-FLOATS-2) | fork: `shrink_to_fit_percentages::a_percentage_child_of_a_float_is_its_share_of_the_floats_width`, `a_percentage_padding_widens_a_content_box_child_of_a_float`; Viper: `viper-layout::float_rules a_percentage_child_of_a_shrink_to_fit_float_is_half_its_width` | MIT (Viper's own change, from the specification; no browser source read) | candidate; never offered without the owner |
 | `indefinite-calc-percentage` | a `calc()` length-percentage (padding, border, margin, gap) whose percentage basis is indefinite resolves with its percentage taken as zero, its lengths kept, where upstream dropped the whole `calc()` (CSS Sizing 3 §5.2.1) | none (no register entry existed; Viper issue #983, L1-CAPTION-CALC-1) | fork: `indefinite_calc_percentage::a_calc_padding_of_an_indefinite_basis_keeps_its_length`, `a_calc_padding_of_a_definite_basis_resolves_against_it`, `a_calc_margin_of_an_indefinite_basis_keeps_its_length`; Viper: `viper-layout css_table::tests::calc::a_captions_calc_padding_widens_an_auto_table_by_its_length` | MIT (Viper's own change, from the specification; no browser source read) | candidate; never offered without the owner |
 | `aspect-ratio-layout-unit` | a size through an aspect ratio is truncated toward zero to the layout unit, 1/64 px, as an integer division of layout units truncates, once the single-precision error of the ratio is absorbed, so a flex item's ratio size is a layout unit before an embedder rounds the item's size (CSS Sizing 4, `aspect-ratio`; the section below) | none (no register entry existed; Viper issue #1014, L1-ASPECT-RATIO-2) | fork: `aspect_ratio::a_size_through_an_aspect_ratio_is_truncated_to_the_layout_unit`, `a_whole_layout_unit_through_an_inexact_ratio_is_not_cut`; Viper: `viper-layout::aspect_ratio a_flex_columns_ratio_sizes_are_truncated_to_the_layout_unit` | MIT (Viper's own change; the rule follows Chromium's BSD-licensed `length_utils.cc`, no code copied) | candidate; never offered without the owner |
-| `aspect-ratio-limits` | a box's minimum and maximum sizes go through its aspect ratio only into an axis whose size is `auto`, never into a definite size (a `min-height` no longer widens a box of definite width), in block layout, its root and a leaf's minimum (CSS Sizing 4, aspect-ratio size transfers) | none (no register entry existed; Viper issue #1014, L1-ASPECT-RATIO-2) | fork: `aspect_ratio::a_minimum_or_maximum_height_does_not_change_a_definite_width`; Viper: `viper-layout::aspect_ratio a_minimum_or_maximum_height_does_not_change_a_definite_width` | MIT (Viper's own change, from the specification; no browser source read) | candidate; never offered without the owner |
+| `aspect-ratio-limits` | a box's minimum and maximum sizes go through its aspect ratio only into an axis whose size is `auto`, never into a definite size (a `min-height` no longer widens a box of definite width), in block layout, its root, a leaf's minimum, an absolutely positioned box, a flex item and a grid item (CSS Sizing 4, aspect-ratio size transfers) | none (no register entry existed; Viper issues #1014, L1-ASPECT-RATIO-2, and #6470, LAYOUT-REPLACED-MINMAX-RATIO-1) | fork: `aspect_ratio::a_minimum_or_maximum_height_does_not_change_a_definite_width`, `aspect_ratio::a_box_of_definite_size_keeps_its_own_limits_positioned_and_as_a_flex_or_grid_item`; Viper: `viper-layout::aspect_ratio a_minimum_or_maximum_height_does_not_change_a_definite_width`, `viper-layout::replaced_minmax_ratio` | MIT (Viper's own change, from the specification; no browser source read) | candidate; never offered without the owner |
 | `aspect-ratio-content-minimum` | where a box's automatic minimum height is content-based (a preferred aspect ratio, `min-height: auto`, neither replaced nor a scroll container), its height through the ratio is a floor for its content's height, in block, leaf and flex row layout; the ratio's height is in the box `box-sizing` names (CSS Sizing 4, automatic content-based minimum sizes) | none (no register entry existed; Viper issue #1014, L1-ASPECT-RATIO-2) | fork: `aspect_ratio::a_ratio_box_grows_to_its_content_unless_its_minimum_is_set_or_it_clips`, `a_content_box_ratio_box_is_sized_through_its_content_box`, `a_flex_items_content_floors_its_ratio_height_from_a_definite_width`; Viper: `viper-layout::aspect_ratio a_ratio_box_grows_to_its_text_in_block_and_flex_layout` | MIT (Viper's own change, from the specification; no browser source read) | candidate; never offered without the owner |
 | `grid-first-baseline-own` | a grid container whose first row has no baseline-sharing group takes its first item's own first baseline from the item's final layout, else one synthesized from the item's border box, a scroll container's clamped to its border box (CSS Grid 2, grid container baselines, step 3) | `adr:layout-inline-formatting` (Viper issue #3161, INLINE-GRID-SHRINK-TO-FIT-1) | fork: `tests/viper_patches.rs` `a_grid_takes_its_first_items_own_first_baseline`, `a_grids_first_item_without_a_baseline_or_scrolling_keeps_its_border_box`; Viper: `viper-layout::atomic an_inline_grid_on_the_baseline_shrink_wraps_as_an_atom` | MIT (Viper's own change, from the specification; no browser source read) | candidate; never offered without the owner |
 | `flex-replaced-containing-width` | a replaced item of a row whose inner main size is definite is measured, for its flex base size and its automatic minimum, with that size as its containing block's width (`parent_size`), the available spaces unchanged, so a replaced element with a preferred aspect ratio and no natural size can take the stretch fit into the row as its min-content and max-content widths (CSS Sizing 3 §5.1) | none (no register entry existed; Viper issue #3156, TAFFY-FLEX-RATIO-ONLY-BASIS-1) | fork: `tests/viper_patches.rs` `a_replaced_row_item_is_measured_in_the_rows_definite_width`, `only_a_replaced_item_of_a_definite_row_gets_its_width`; Viper: `viper-layout::replaced a_ratio_only_flex_item_fills_a_definite_row` | MIT (Viper's own change, from the specification; no browser source read) | candidate; never offered without the owner |
@@ -597,8 +597,13 @@ too: its sizes through such a ratio were 1/64 px short before this patch.
 
 `src/compute/common/aspect_ratio.rs` (`transfer_limits`), used by
 `src/compute/block.rs` (the box's own limits and its children's),
-`src/compute/mod.rs` (a block root) and `src/compute/leaf.rs` (its
-minimum). Upstream filled a missing minimum or maximum in either axis from
+`src/compute/mod.rs` (a block root), `src/compute/leaf.rs` (its
+minimum), `src/compute/oof.rs` (an absolutely positioned box,
+`layout_oof_box`), `src/compute/flexbox.rs` (an item's limits,
+`FlexItem::limits`, for its hypothetical main size, its maximum main size
+and its definite cross size while the container is sized) and
+`src/compute/grid/types/grid_item.rs` with `src/compute/grid/alignment.rs`
+(a grid item's known dimensions and its final size). Upstream filled a missing minimum or maximum in either axis from
 the other through the ratio, whatever the box's sizes, so
 `width: 200px; aspect-ratio: 4; min-height: 80px` was 320px wide and
 `width: 30%; aspect-ratio: 1; max-height: 90px` 90px wide; Chrome keeps the
@@ -608,10 +613,23 @@ sizes `auto` it still goes either way, as Chrome narrows a stretched
 `max-height: 20px; aspect-ratio: 2` block to 40px (upstream's fixture
 `block_aspect_ratio_fill_max_width`).
 
-Limit: a flex container's own limits (`src/compute/flexbox.rs`) and an
-absolutely positioned box's (`src/compute/oof.rs`) still go either way, as
-upstream sends them, so a positioned `width: 200px; aspect-ratio: 4;
-min-height: 80px` box is probably still 320px wide.
+Since LAYOUT-REPLACED-MINMAX-RATIO-1 (Viper issue #6470) the rule also
+holds for an absolutely positioned box, a flex item and a grid item. A
+positioned `width: 100%; height: 100%; max-width: 100%` image in a box
+140px wide and 248.875px high was 140 × 78.75 once its 16:9 natural ratio
+arrived (its maximum width through the ratio capped its height), and a
+`width: 70px; height: 50px; min-height: 120px` image item was widened to
+213.33px in a row; Chrome 158 keeps 140 × 248.875 and 70 × 120 (step 0's 44
+cases, https://github.com/Zeus-Development/viper/issues/6470#issuecomment-7910536473).
+With an `auto` size the limits still go through the ratio, so a positioned
+box whose width comes from its insets is narrowed by its `max-height`
+(WPT's `css-sizing/aspect-ratio/abspos-021`). A grid item keeps
+`subgrid-placement`'s rule: no transfer into a subgridded axis.
+
+Limit: a flex or grid container's own limits (`src/compute/flexbox.rs`,
+`src/compute/grid/mod.rs`) still go either way, as upstream sends them.
+The content size suggestion of a flex item's automatic minimum keeps the
+transferred limits, as CSS Flexbox 1 section 4.5 asks.
 
 ### `aspect-ratio-content-minimum`
 
@@ -1054,3 +1072,4 @@ Each Viper revision that moves its pin to this branch.
 | LAYOUT-REPLACED-TRANSFERRED-MAX-1 | the last commit of the range that adds these rows | `grid-size-rerun-unstretched`, `grid-transferred-min-not-specified`, `block-intrinsic-percent-height`, `flex-definite-cross-own-limits` |
 | LAYOUT-FLOAT-RELATIVE-OFFSET-1 | the last commit of the range that adds this row | `float-relative-offset` |
 | TAFFY-ALIGN-CONTENT-STRETCH-FALLBACK-1 | the last commit of the range that adds these rows | `stretch-fallback-unsafe`, `justify-stretch-flex-start` |
+| LAYOUT-REPLACED-MINMAX-RATIO-1 | the last commit of the range that adds this row | `aspect-ratio-limits` (positioned boxes, flex and grid items) |

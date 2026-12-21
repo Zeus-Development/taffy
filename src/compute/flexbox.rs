@@ -22,6 +22,8 @@ use crate::util::{MaybeResolve, ResolveOrZero};
 use crate::{BoxGenerationMode, BoxSizing, Dimension, Direction, RequestedAxis};
 
 use super::common::alignment::apply_alignment_fallback;
+// VIPER-PATCH(aspect-ratio-limits): the limits through the ratio.
+use super::common::aspect_ratio::transfer_limits;
 #[cfg(feature = "content_size")]
 use super::common::scrollable_overflow::compute_scrollable_overflow_contribution;
 use super::common::sizing_keyword::{resolve_sizing_keyword, SizingKeywordResolution};
@@ -50,6 +52,10 @@ struct FlexItem {
     max_size: Size<Option<LayoutFloat>>,
     /// The aspect ratio of this item
     aspect_ratio: Option<f32>,
+    // VIPER-PATCH(aspect-ratio-limits): the item's resolved size, which tells the axes its limits go into through
+    // the aspect ratio (`limits`).
+    /// The item's `width` and `height` resolved, before any transfer through the aspect ratio
+    raw_size: Size<Option<LayoutFloat>>,
     // VIPER-PATCH(flex-aspect-ratio): from upstream commit eb2c9e1a (Nico Burns, MIT): the two fields below,
     // which re-derive a transferred cross size from the used main size.
     /// Whether the item's cross size is transferred from its main size through the aspect ratio
@@ -165,6 +171,19 @@ struct FlexItem {
 }
 
 impl FlexItem {
+    // VIPER-PATCH(aspect-ratio-limits): an item's minimum and maximum sizes go through its aspect ratio only into an
+    // axis whose size is `auto` (CSS Sizing 4, aspect-ratio size transfers), so a `width: 70px; height: 50px;
+    // min-height: 120px` image item stays 70px wide in a row, as Chrome 158 lays it out; upstream widened it to the
+    // minimum height through the ratio.
+    /// The item's minimum and maximum sizes, each limit transferred through the aspect ratio into an `auto` axis
+    #[inline]
+    fn limits(&self) -> (Size<Option<LayoutFloat>>, Size<Option<LayoutFloat>>) {
+        (
+            transfer_limits(self.min_size, self.raw_size, self.aspect_ratio),
+            transfer_limits(self.max_size, self.raw_size, self.aspect_ratio),
+        )
+    }
+
     /// Returns true if the item is a <https://www.w3.org/TR/css-overflow-3/#scroll-container>
     fn is_scroll_container(&self) -> bool {
         self.overflow.x.is_scroll_container() | self.overflow.y.is_scroll_container()
@@ -921,6 +940,8 @@ fn generate_anonymous_flex_items(
                 order: index as u32,
                 size: raw_size.maybe_apply_aspect_ratio(aspect_ratio).maybe_add(box_sizing_adjustment),
                 cross_size_is_transferred: aspect_ratio.is_some() && raw_size.cross(constants.dir).is_none(),
+                // VIPER-PATCH(aspect-ratio-limits): see the field.
+                raw_size,
                 size_style: child_style.size(),
                 box_sizing: child_style.box_sizing(),
                 // VIPER-PATCH(flex-aspect-ratio): the content-based minimum of a transferred cross size.
@@ -1378,12 +1399,14 @@ fn determine_flex_base_size(
         // Sizes transferred through the aspect ratio clamp the hypothetical main size,
         // but do not participate in resolving flexible lengths or clamping the final size.
         // https://github.com/w3c/csswg-drafts/issues/10997
+        // VIPER-PATCH(aspect-ratio-limits): only into a main size that is `auto` (`FlexItem::limits`).
+        let (limit_min, limit_max) = child.limits();
         let hypothetical_inner_min_main = child
             .resolved_minimum_main_size
-            .maybe_max(transferred_min_size.main(constants.dir))
+            .maybe_max(limit_min.main(constants.dir))
             .maybe_max(padding_border_axes_sums.main(constants.dir));
         let hypothetical_inner_size =
-            child.flex_basis.maybe_clamp(Some(hypothetical_inner_min_main), transferred_max_size.main(constants.dir));
+            child.flex_basis.maybe_clamp(Some(hypothetical_inner_min_main), limit_max.main(constants.dir));
         let hypothetical_outer_size = hypothetical_inner_size + child.margin.main_axis_sum(constants.dir);
 
         child.hypothetical_inner_size.set_main(constants.dir, hypothetical_inner_size);
@@ -1602,7 +1625,8 @@ fn item_known_dimension_definiteness(constants: &AlgoConstants, item: &FlexItem)
 /// The main-axis maximum that clamps `child`'s hypothetical main size
 #[inline]
 fn max_main_size(child: &FlexItem, dir: FlexDirection) -> Option<LayoutFloat> {
-    child.max_size.maybe_apply_aspect_ratio(child.aspect_ratio).main(dir)
+    // VIPER-PATCH(aspect-ratio-limits): transferred only into a main size that is `auto` (`FlexItem::limits`).
+    child.limits().1.main(dir)
 }
 
 /// Determine the container's main size (if not already known)
@@ -1812,10 +1836,9 @@ fn determine_container_main_size(
                                     // Clamp the definite cross size by the cross min/max sizes, as
                                     // `determine_flex_base_size` does: an item measured wider than its
                                     // max-width wraps onto fewer lines and under-reports its height.
-                                    let transferred_min_size =
-                                        item.min_size.maybe_apply_aspect_ratio(item.aspect_ratio);
-                                    let transferred_max_size =
-                                        item.max_size.maybe_apply_aspect_ratio(item.aspect_ratio);
+                                    // VIPER-PATCH(aspect-ratio-limits): transferred only into a cross size
+                                    // that is `auto` (`FlexItem::limits`).
+                                    let (transferred_min_size, transferred_max_size) = item.limits();
                                     ckd.set_cross(
                                         dir,
                                         ckd.cross(dir).maybe_clamp(

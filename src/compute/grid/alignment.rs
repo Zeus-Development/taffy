@@ -172,10 +172,21 @@ pub(super) fn align_and_position_item(
     let size_style = subgrid_unsized(style.size(), subgridded, Dimension::auto());
     // VIPER-PATCH(subgrid-placement): no ratio transfer into a subgridded axis.
     let ratio = |size: Size<Option<LayoutFloat>>| subgrid_ratio(size, subgridded, aspect_ratio);
-    let inherent_size = ratio(size_style.maybe_resolve(containing_block_size, |val, basis| tree.calc(val, basis)))
-        .maybe_add(box_sizing_adjustment);
+    // VIPER-PATCH(aspect-ratio-limits): the size, which tells the axes the limits go into.
+    let raw_size = size_style.maybe_resolve(containing_block_size, |val, basis| tree.calc(val, basis));
+    let inherent_size = ratio(raw_size).maybe_add(box_sizing_adjustment);
+    // VIPER-PATCH(aspect-ratio-limits): a limit goes through the ratio only into an axis whose size is `auto` (and,
+    // by `ratio`, never into a subgridded one), so a definite-size image item is clamped in each axis by its own
+    // limits (Chrome 158).
+    let limits = |own: Size<Option<LayoutFloat>>| {
+        let through = ratio(own);
+        Size {
+            width: if raw_size.width.is_none() { through.width } else { own.width },
+            height: if raw_size.height.is_none() { through.height } else { own.height },
+        }
+    };
     // VIPER-PATCH(subgrid-placement): ignored in a subgridded axis.
-    let min_size = ratio(
+    let min_size = limits(
         subgrid_unsized(style.min_size(), subgridded, LengthPercentageAuto::auto())
             .maybe_resolve(containing_block_size, |val, basis| tree.calc(val, basis))
             .maybe_add(box_sizing_adjustment)
@@ -183,7 +194,7 @@ pub(super) fn align_and_position_item(
             .maybe_max(padding_border_size),
     );
     // VIPER-PATCH(subgrid-placement): ignored in a subgridded axis.
-    let max_size = ratio(
+    let max_size = limits(
         subgrid_unsized(style.max_size(), subgridded, LengthPercentageAuto::auto())
             .maybe_resolve(containing_block_size, |val, basis| tree.calc(val, basis)),
     )

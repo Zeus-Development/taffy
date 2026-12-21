@@ -1,6 +1,8 @@
 //! Contains GridItem used to represent a single grid item during layout
 use super::GridTrack;
 // VIPER-PATCH(scroll-last-baseline): the shared baseline code.
+// VIPER-PATCH(aspect-ratio-limits): the limits through the ratio.
+use crate::compute::common::aspect_ratio::transfer_limits;
 use crate::compute::common::containment::last_baseline_at_margin_edge;
 use crate::compute::common::sizing_keyword::{resolve_sizing_keyword, SizingKeywordResolution};
 use crate::compute::grid::OriginZeroLine;
@@ -464,24 +466,26 @@ impl GridItem {
         let padding_border_size = (padding + border).sum_axes();
         let box_sizing_adjustment =
             if self.box_sizing == BoxSizing::ContentBox { padding_border_size } else { Size::ZERO };
-        let inherent_size = self
-            .size
-            .maybe_resolve(grid_area_size, |val, basis| tree.calc(val, basis))
-            .maybe_apply_aspect_ratio(aspect_ratio)
-            .maybe_add(box_sizing_adjustment);
-        let min_size = self
-            .min_size
-            .maybe_resolve(grid_area_size, |val, basis| tree.calc(val, basis))
-            .maybe_apply_aspect_ratio(aspect_ratio)
-            .maybe_add(box_sizing_adjustment)
-            // The size of the item is floored by its padding and border
-            .or(padding_border_size.map(Some))
-            .maybe_max(padding_border_size);
-        let max_size = self
-            .max_size
-            .maybe_resolve(grid_area_size, |val, basis| tree.calc(val, basis))
-            .maybe_apply_aspect_ratio(aspect_ratio)
-            .maybe_add(box_sizing_adjustment);
+        // VIPER-PATCH(aspect-ratio-limits): the size, which tells the axes the limits go into.
+        let raw_size = self.size.maybe_resolve(grid_area_size, |val, basis| tree.calc(val, basis));
+        let inherent_size = raw_size.maybe_apply_aspect_ratio(aspect_ratio).maybe_add(box_sizing_adjustment);
+        // VIPER-PATCH(aspect-ratio-limits): the limits go through the ratio only into an axis whose size is `auto`,
+        // so a `width: 100%; height: 100%; max-width: 100%` image item keeps its definite height (Chrome 158).
+        let min_size = transfer_limits(
+            self.min_size.maybe_resolve(grid_area_size, |val, basis| tree.calc(val, basis)),
+            raw_size,
+            aspect_ratio,
+        )
+        .maybe_add(box_sizing_adjustment)
+        // The size of the item is floored by its padding and border
+        .or(padding_border_size.map(Some))
+        .maybe_max(padding_border_size);
+        let max_size = transfer_limits(
+            self.max_size.maybe_resolve(grid_area_size, |val, basis| tree.calc(val, basis)),
+            raw_size,
+            aspect_ratio,
+        )
+        .maybe_add(box_sizing_adjustment);
 
         let grid_area_minus_item_margins_size = grid_area_size.maybe_sub(margins).maybe_max(Size::ZERO);
 

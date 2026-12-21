@@ -2237,6 +2237,55 @@ mod aspect_ratio {
         assert_eq!(narrowed[..2], [(40.0, 20.0); 2]);
     }
 
+    /// The border-box size of a leaf with `style` (and `aspect-ratio: 2`) laid out in a `container` 140 × 240px.
+    fn in_container(container: Style, style: Style) -> (LayoutFloat, LayoutFloat) {
+        let mut taffy: TaffyTree<LayoutFloat> = TaffyTree::new();
+        let leaf = taffy.new_leaf_with_context(Style { aspect_ratio: Some(2.0), ..style }, 0.0).unwrap();
+        let container = Style { size: Size { width: length(140.0), height: length(240.0) }, ..container };
+        let root = taffy.new_with_children(container, &[leaf]).unwrap();
+        sizes(&mut taffy, root, &[leaf])[0]
+    }
+
+    // VIPER-PATCH(aspect-ratio-limits): an absolutely positioned box, a flex item and a grid item keep their own
+    // limits when both their sizes are definite.
+
+    /// `width: 100%; height: 100%; max-width: 100%` at `aspect-ratio: 2` in a 140 × 240 box is 140 × 240 positioned
+    /// and as a grid item (upstream 140 × 70, the maximum width through the ratio capping the height), and
+    /// `width: 70px; height: 50px; min-height: 120px` is 70 × 120 positioned and as a flex item (upstream 240 × 120),
+    /// as Chrome 158 lays out such images. With `height: auto` the maximum width still gives the height through the
+    /// ratio (140 × 70), and a positioned box whose width comes from its insets is still narrowed by its maximum
+    /// height (`max-height: 50px` gives 100 × 50, as WPT's `css-sizing/aspect-ratio/abspos-021` expects).
+    #[test]
+    fn a_box_of_definite_size_keeps_its_own_limits_positioned_and_as_a_flex_or_grid_item() {
+        let positioned = Style { position: Position::Relative, ..Default::default() };
+        let flex = Style { display: Display::Flex, ..Default::default() };
+        let grid = Style { display: Display::Grid, ..Default::default() };
+        let full = Style {
+            size: Size { width: percent(1.0), height: percent(1.0) },
+            max_size: Size { width: percent(1.0), height: auto() },
+            ..Default::default()
+        };
+        let floored = Style {
+            size: Size { width: length(70.0), height: length(50.0) },
+            min_size: Size { width: auto(), height: length(120.0) },
+            ..Default::default()
+        };
+        let absolute = |style: &Style| Style { position: Position::Absolute, ..style.clone() };
+        assert_eq!(in_container(positioned.clone(), absolute(&full)), (140.0, 240.0));
+        assert_eq!(in_container(positioned.clone(), absolute(&floored)), (70.0, 120.0));
+        assert_eq!(in_container(grid, full.clone()), (140.0, 240.0));
+        assert_eq!(in_container(flex, floored), (70.0, 120.0));
+        let auto_height = Style { size: Size { width: percent(1.0), height: auto() }, ..full };
+        assert_eq!(in_container(positioned.clone(), absolute(&auto_height)), (140.0, 70.0));
+        let inset = Style {
+            position: Position::Absolute,
+            inset: Rect { left: length(0.0), right: length(0.0), top: length(0.0), bottom: auto() },
+            max_size: Size { width: auto(), height: length(50.0) },
+            ..Default::default()
+        };
+        assert_eq!(in_container(positioned, inset), (100.0, 50.0));
+    }
+
     // VIPER-PATCH(aspect-ratio-content-minimum): a height through the ratio floors the content's where the box's
     // automatic minimum height is content-based.
 

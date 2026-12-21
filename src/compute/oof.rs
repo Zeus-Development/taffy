@@ -22,6 +22,8 @@ use crate::{AxisStaticEdge, BoxSizing, Direction};
 #[cfg(feature = "content_size")]
 use super::common::scrollable_overflow::compute_scrollable_overflow_contribution;
 use super::common::sizing_keyword::resolve_absolute_sizing_keywords;
+// VIPER-PATCH(aspect-ratio-limits): the limits through the ratio.
+use super::common::aspect_ratio::transfer_limits;
 // VIPER-PATCH(layout-float-alias): the alias.
 use crate::LayoutFloat;
 
@@ -531,22 +533,26 @@ pub(crate) fn layout_oof_box<Tree: LayoutContainingBlock>(
 
     // Compute known dimensions from min/max/inherent size styles
     let size_style = child_style.size();
-    let style_size = size_style
-        .maybe_resolve(area_size, |val, basis| tree.calc(val, basis))
-        .maybe_apply_aspect_ratio(aspect_ratio)
-        .maybe_add(box_sizing_adjustment);
-    let mut min_size = child_style
-        .min_size()
-        .maybe_resolve(area_size, |val, basis| tree.calc(val, basis))
-        .maybe_apply_aspect_ratio(aspect_ratio)
-        .maybe_add(box_sizing_adjustment)
-        .or(padding_border_sum.map(Some))
-        .maybe_max(padding_border_sum);
-    let max_size = child_style
-        .max_size()
-        .maybe_resolve(area_size, |val, basis| tree.calc(val, basis))
-        .maybe_apply_aspect_ratio(aspect_ratio)
-        .maybe_add(box_sizing_adjustment);
+    // VIPER-PATCH(aspect-ratio-limits): the size, which tells the axes the limits go into.
+    let raw_size = size_style.maybe_resolve(area_size, |val, basis| tree.calc(val, basis));
+    let style_size = raw_size.maybe_apply_aspect_ratio(aspect_ratio).maybe_add(box_sizing_adjustment);
+    // VIPER-PATCH(aspect-ratio-limits): the limits go through the ratio only into an axis whose size is `auto`, so a
+    // positioned `width: 100%; height: 100%; max-width: 100%` image keeps its definite height when its natural ratio
+    // arrives (Chrome 158; upstream clamped the height by the max-width through the ratio).
+    let mut min_size = transfer_limits(
+        child_style.min_size().maybe_resolve(area_size, |val, basis| tree.calc(val, basis)),
+        raw_size,
+        aspect_ratio,
+    )
+    .maybe_add(box_sizing_adjustment)
+    .or(padding_border_sum.map(Some))
+    .maybe_max(padding_border_sum);
+    let max_size = transfer_limits(
+        child_style.max_size().maybe_resolve(area_size, |val, basis| tree.calc(val, basis)),
+        raw_size,
+        aspect_ratio,
+    )
+    .maybe_add(box_sizing_adjustment);
     let mut known_dimensions = style_size.maybe_clamp(min_size, max_size);
 
     let is_replaced = child_style.is_replaced();
