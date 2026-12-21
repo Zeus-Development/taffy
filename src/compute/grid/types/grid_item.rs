@@ -862,9 +862,23 @@ impl GridItem {
         let padding_border_size = (padding + border).sum_axes();
         let box_sizing_adjustment =
             if self.box_sizing == BoxSizing::ContentBox { padding_border_size } else { Size::ZERO };
-        self.size
-            .maybe_resolve(grid_area_size, |val, basis| tree.calc(val, basis))
-            .maybe_apply_aspect_ratio(self.aspect_ratio)
+        // VIPER-PATCH(grid-compressible-inline-only): a compressible replaced item's percentage width that its column
+        // can't resolve yet is resolved against zero (CSS Sizing 3 section 5.2.2), never replaced by its height through
+        // the ratio. Once the rows are sized (the column rerun of CSS Grid 2 section 12.1, step 3), a `width: 100%;
+        // height: 100%` image's height is definite, and upstream took its width through the ratio as the column's
+        // minimum: alone in a 140px grid, its 16:9 image made the column 442.44px, where Chrome 158 keeps 140px (Viper
+        // issue #6470). The first column pass already gave zero, as its rows had no size.
+        let compressible_percent = self.is_compressible_replaced
+            && axis == AbstractAxis::Inline
+            && grid_area_size.get(axis).is_none()
+            && self.size.get(axis).into_raw().uses_percentage();
+        let mut preferred = self.size.maybe_resolve(grid_area_size, |val, basis| tree.calc(val, basis));
+        if compressible_percent {
+            preferred.set(axis, self.size.get(axis).maybe_resolve(Some(0.0), |val, basis| tree.calc(val, basis)));
+        } else {
+            preferred = preferred.maybe_apply_aspect_ratio(self.aspect_ratio);
+        }
+        preferred
             .maybe_add(box_sizing_adjustment)
             .get(axis)
             .map(|size| {

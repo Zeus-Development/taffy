@@ -2284,6 +2284,38 @@ mod aspect_ratio {
         assert_eq!(in_container(positioned, inset), (100.0, 50.0));
     }
 
+    // VIPER-PATCH(grid-compressible-inline-only): a replaced grid item's percentage width keeps its column's minimum
+    // at zero once its rows are sized.
+
+    /// A replaced `width: 100%; height: 100%` item at `aspect-ratio: 16 / 9`, alone in a 140 × 240 grid with one
+    /// `auto` column and row, is 140 × 240 with a percentage `min-height`, `max-height` or `min-width` or none, as
+    /// Chrome 158 lays out such an image (upstream 426.67px wide: once the row was sized, the column rerun took the
+    /// item's height through its ratio as the column's minimum). After `aspect-ratio-limits` was extended (#6470),
+    /// a page of 44 such boxes matched Chrome while the same box alone in its grid did not; this test lays each
+    /// one out alone.
+    #[test]
+    fn a_replaced_grid_items_percentage_width_keeps_its_columns_minimum_after_the_rows() {
+        let grid = Style { display: Display::Grid, ..Default::default() };
+        let full = Style {
+            item_is_replaced: true,
+            size: Size { width: percent(1.0), height: percent(1.0) },
+            ..Default::default()
+        };
+        for (min_size, max_size) in [
+            (Size { width: auto(), height: auto() }, Size { width: auto(), height: auto() }),
+            (Size { width: auto(), height: percent(1.0) }, Size { width: auto(), height: auto() }),
+            (Size { width: auto(), height: auto() }, Size { width: auto(), height: percent(1.0) }),
+            (Size { width: percent(1.0), height: auto() }, Size { width: auto(), height: auto() }),
+        ] {
+            let item = Style { min_size, max_size, ..full.clone() };
+            let mut taffy: TaffyTree<LayoutFloat> = TaffyTree::new();
+            let leaf = taffy.new_leaf_with_context(Style { aspect_ratio: Some(16.0 / 9.0), ..item }, 0.0).unwrap();
+            let container = Style { size: Size { width: length(140.0), height: length(240.0) }, ..grid.clone() };
+            let root = taffy.new_with_children(container, &[leaf]).unwrap();
+            assert_eq!(sizes(&mut taffy, root, &[leaf])[0], (140.0, 240.0), "{min_size:?} {max_size:?}");
+        }
+    }
+
     // VIPER-PATCH(aspect-ratio-content-minimum): a height through the ratio floors the content's where the box's
     // automatic minimum height is content-based.
 
